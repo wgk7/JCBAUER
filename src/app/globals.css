@@ -4,6 +4,13 @@
 
 :root {
   color-scheme: light;
+  --bauer-canvas: #F4F2EE;
+  --bauer-surface: #FFFFFF;
+  --bauer-surface-muted: #FAF9F6;
+  --bauer-border: #E5E1D8;
+  --bauer-ink: #141916;
+  --bauer-forest: #0E1A12;
+  --bauer-brass: #C8A253;
 }
 
 * {
@@ -16,37 +23,84 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
-  background-color: #F4F6F8;
-  color: #0F172A;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--bauer-canvas);
+  color: var(--bauer-ink);
+  font-family: var(--font-sans), "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   -webkit-font-smoothing: antialiased;
-  transition: background-color 0.2s ease, color 0.2s ease;
-}
-
-/* Barras de rolagem visíveis, grossas e fáceis de usar */
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: #E2E8F0;
-  border-radius: 6px;
-}
-
-::-webkit-scrollbar-thumb {
-  background: #64748B;
-  border-radius: 6px;
-  border: 2px solid #E2E8F0;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  -moz-osx-font-smoothing: grayscale;
+  transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 /* ========================================================================= */
-/* TEMA NOTURNO EXECUTIVO VERDE MILITAR DE ALTO CONTRASTE (JC BAUER)        */
-/* Cores sólidas, nitidez máxima, sem fundo acinzentado opaco ou texto apagado*/
+/* ACABAMENTO ARQUITETÔNICO JC BAUER (MODO CLARO PREMIUM - PEDRA & LATÃO)    */
+/* ========================================================================= */
+
+/* Fundo principal em Pedra Arquitetônica Quente (substitui o cinza genérico) */
+.bg-\[\#F4F6F8\] {
+  background-color: #F4F2EE !important;
+  background-image: radial-gradient(rgba(14, 26, 18, 0.03) 1px, transparent 0);
+  background-size: 24px 24px;
+}
+
+/* Cards e Superfícies com profundidade sutil e borda arquitetônica */
+.bg-white.rounded-lg,
+.bg-white.rounded-xl,
+.bg-white.rounded-2xl {
+  border-color: #E5E1D8;
+  box-shadow: 0 1px 2px rgba(14, 26, 18, 0.035), 0 6px 18px -6px rgba(14, 26, 18, 0.05);
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.bg-white.rounded-lg:hover,
+.bg-white.rounded-xl:hover {
+  border-color: #D6CFC2;
+}
+
+/* Cabeçalhos de tabela mais limpos e legíveis */
+table thead tr {
+  letter-spacing: 0.02em;
+}
+
+/* Micro-animações suaves */
+@keyframes bauerFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-in,
+.animate-bauer-up {
+  animation: bauerFadeUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+/* Barras de rolagem refinadas */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #ECE8E0;
+  border-radius: 99px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #B8B1A3;
+  border-radius: 99px;
+  border: 2px solid #ECE8E0;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #7A7468;
+}
+
+/* ========================================================================= */
+/* TEMA NOTURNO EXECUTIVO VERDE FLORESTA & LATÃO ARQUITETÔNICO (JC BAUER)    */
 /* ========================================================================= */
 
 html.dark {
@@ -55,76 +109,75 @@ html.dark {
 
 html.dark,
 html.dark body {
-  background-color: #0b140d !important;
-  color: #f8fafc !important;
+  background-color: #09110C !important;
+  color: #F6F4EF !important;
 }
 
 /* Background principal da tela */
 html.dark .bg-\[\#F4F6F8\],
 html.dark .bg-slate-100,
 html.dark [class*="bg-slate-100"] {
-  background-color: #0e1811 !important;
+  background-color: #0B140E !important;
+  background-image: radial-gradient(rgba(200, 162, 83, 0.045) 1px, transparent 0) !important;
+  background-size: 24px 24px !important;
 }
 
-/* Cards Padrão e Painéis - Sólidos em Verde Militar Profundo */
+/* Cards Padrão e Painéis - Verde Floresta Profundo com borda fina nítida */
 html.dark .bg-white,
 html.dark [class*="bg-white"],
 html.dark .bg-slate-50,
 html.dark [class*="bg-slate-50"] {
-  background-color: #132016 !important;
-  border-color: #263e2c !important;
-  color: #ffffff !important;
+  background-color: #111D15 !important;
+  border-color: #213527 !important;
+  color: #F6F4EF !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28) !important;
 }
 
 /* Cabeçalhos, Menus e Barra Lateral */
 html.dark header.bg-white,
 html.dark header,
 html.dark aside {
-  background-color: #0e1710 !important;
-  border-color: #223726 !important;
+  background-color: #0C150F !important;
+  border-color: #1F3225 !important;
 }
 
 /* Cards por Status / Disciplinas da Obra */
 html.dark .bg-emerald-50,
 html.dark [class*="bg-emerald-50"] {
-  background-color: #0f2417 !important;
-  border-color: #1e4a2d !important;
+  background-color: #0E2216 !important;
+  border-color: #1D452B !important;
 }
 
 html.dark .bg-amber-50,
 html.dark [class*="bg-amber-50"] {
-  background-color: #241b0c !important;
-  border-color: #583f14 !important;
+  background-color: #221A0D !important;
+  border-color: #543D16 !important;
 }
 
 html.dark .bg-rose-50,
 html.dark [class*="bg-rose-50"],
 html.dark .bg-red-50,
 html.dark [class*="bg-red-50"] {
-  background-color: #280f13 !important;
-  border-color: #5c1e25 !important;
+  background-color: #271014 !important;
+  border-color: #5B1F27 !important;
 }
 
 html.dark .bg-blue-50,
 html.dark [class*="bg-blue-50"],
 html.dark .bg-indigo-50,
 html.dark [class*="bg-indigo-50"] {
-  background-color: #101e2e !important;
-  border-color: #1e3954 !important;
+  background-color: #0F1D2C !important;
+  border-color: #1F3852 !important;
 }
 
 /* Trilhas de Barra de Progresso */
 html.dark .bg-slate-200,
 html.dark .bg-slate-300,
 html.dark [class*="bg-slate-200"] {
-  background-color: #223526 !important;
+  background-color: #1F3124 !important;
 }
 
-/* ========================================================================= */
-/* TIPOGRAFIA & ALTO CONTRASTE (NUNCA MAIS TEXTO APAGADO OU VERDE OPACO)     */
-/* ========================================================================= */
-
-/* Títulos, Cabeçalhos e Textos Fortes: BRANCO PURO 100% NÍTIDO */
+/* Tipografia & Alto Contraste no Modo Escuro */
 html.dark h1,
 html.dark h2,
 html.dark h3,
@@ -134,28 +187,25 @@ html.dark .font-black,
 html.dark .font-extrabold,
 html.dark .text-slate-900,
 html.dark .text-slate-800 {
-  color: #ffffff !important;
+  color: #FAF8F3 !important;
 }
 
-/* Textos Secundários: SLATE PRATEADO CLARO (MUITO LEGÍVEL) */
 html.dark .text-slate-700,
 html.dark .text-slate-600 {
-  color: #e2e8f0 !important;
+  color: #DCE3DD !important;
 }
 
-/* Rótulos, Detalhes e Textos Neutros: CINZA CLARO DE ALTA VISIBILIDADE */
 html.dark .text-slate-500,
 html.dark .text-slate-400 {
-  color: #94a3b8 !important;
+  color: #93A498 !important;
 }
 
-/* Valores Financeiros e Destaques */
 html.dark .text-emerald-600,
 html.dark .text-emerald-700,
 html.dark .text-emerald-800,
 html.dark .text-emerald-900,
 html.dark .text-emerald-950 {
-  color: #4ade80 !important; /* Verde Esmeralda Vivo */
+  color: #4ADE80 !important;
 }
 
 html.dark .text-amber-600,
@@ -163,7 +213,7 @@ html.dark .text-amber-700,
 html.dark .text-amber-800,
 html.dark .text-amber-900,
 html.dark .text-amber-950 {
-  color: #fbbf24 !important; /* Dourado Vivo */
+  color: #DFC07A !important;
 }
 
 html.dark .text-rose-600,
@@ -172,7 +222,7 @@ html.dark .text-rose-800,
 html.dark .text-red-600,
 html.dark .text-red-700,
 html.dark .text-red-800 {
-  color: #f87171 !important; /* Vermelho Alerta Vivo */
+  color: #F87171 !important;
 }
 
 html.dark .text-blue-600,
@@ -181,85 +231,85 @@ html.dark .text-blue-800,
 html.dark .text-indigo-600,
 html.dark .text-indigo-700,
 html.dark .text-indigo-900 {
-  color: #60a5fa !important; /* Azul Céu Vivo */
+  color: #7CB4FF !important;
 }
 
-/* Bordas e Linhas Divisórias */
+/* Bordas e Divisórias */
 html.dark .border,
 html.dark [class*="border-slate-200"],
 html.dark [class*="border-slate-300"],
 html.dark [class*="border-slate-100"] {
-  border-color: #263e2c !important;
+  border-color: #213527 !important;
 }
 
 html.dark .divide-slate-200 > :not([hidden]) ~ :not([hidden]) {
-  border-color: #223726 !important;
+  border-color: #1D3022 !important;
 }
 
-/* Tabelas e Linhas */
+/* Tabelas */
 html.dark table thead tr {
-  background-color: #162419 !important;
-  border-color: #2a422f !important;
+  background-color: #142318 !important;
+  border-color: #263E2C !important;
 }
 
 html.dark table thead th {
-  color: #ffffff !important;
+  color: #FAF8F3 !important;
   font-weight: 700 !important;
 }
 
 html.dark table tbody tr {
-  border-color: #203324 !important;
+  border-color: #1B2D20 !important;
 }
 
 html.dark table tbody tr:hover,
 html.dark tr.hover\:bg-slate-50:hover,
 html.dark [class*="hover:bg-slate-50"]:hover,
 html.dark [class*="hover:bg-slate-100"]:hover {
-  background-color: #1a2c1e !important;
+  background-color: #17281C !important;
 }
 
-/* Formulários: Inputs, Selects, Textareas */
+/* Formulários */
 html.dark input:not([type="checkbox"]):not([type="radio"]),
 html.dark select,
 html.dark textarea {
-  background-color: #0e1710 !important;
-  border-color: #2e4a34 !important;
-  color: #ffffff !important;
+  background-color: #0B140E !important;
+  border-color: #28402E !important;
+  color: #FAF8F3 !important;
 }
 
 html.dark input::placeholder,
 html.dark textarea::placeholder {
-  color: #64748b !important;
+  color: #6B7F71 !important;
 }
 
 html.dark input:focus,
 html.dark select:focus,
 html.dark textarea:focus {
-  border-color: #4ade80 !important;
-  box-shadow: 0 0 0 1px #4ade80 !important;
+  border-color: #C8A253 !important;
+  box-shadow: 0 0 0 1px rgba(200, 162, 83, 0.5) !important;
 }
 
-/* Modais e Diálogos Flutuantes */
+/* Modais */
 html.dark .fixed .bg-white,
 html.dark [role="dialog"] .bg-white {
-  background-color: #132016 !important;
-  border-color: #2e4a33 !important;
-  color: #ffffff !important;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.7) !important;
+  background-color: #111D15 !important;
+  border-color: #2A4331 !important;
+  color: #FAF8F3 !important;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.72) !important;
 }
 
 /* Scrollbars no Modo Noturno */
 html.dark ::-webkit-scrollbar-track {
-  background: #0e1710;
+  background: #0B140E;
 }
 
 html.dark ::-webkit-scrollbar-thumb {
-  background: #2b4534;
-  border: 2px solid #0e1710;
+  background: #27402F;
+  border: 2px solid #0B140E;
 }
 
 html.dark ::-webkit-scrollbar-thumb:hover {
-  background: #3e634a;
+  background: #C8A253;
 }
 
 /* ========================================================================= */
@@ -284,7 +334,7 @@ html.density-compact .compact-card-spacing {
   padding: 10px !important;
 }
 
-/* Regras de Impressão A4 para Relatório Executivo e Ordem de Compra */
+/* Regras de Impressão A4 */
 @media print {
   @page {
     size: A4 landscape;

@@ -1,14 +1,55 @@
 "use client";
 
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
 import * as XLSX from "xlsx";
-import { ModalCompartilharCotacao } from "../components/cotacoes/ModalCompartilharCotacao";
-import { ModalImportarCotacaoMultiFormato } from "../components/cotacoes/ModalImportarCotacaoMultiFormato";
-import { ModalOnePagerExecutivoPdf } from "../components/modals/ModalOnePagerExecutivoPdf";
-import { ModalVisualizarComparativoPdf } from "../components/modals/ModalVisualizarComparativoPdf";
-import { ModalNotificarCargaWhatsApp } from "../components/modals/ModalNotificarCargaWhatsApp";
-import { TelaoExecutivoDiretoria } from "../components/views/TelaoExecutivoDiretoria";
-import { PainelEntregaEmpreendimento } from "../components/views/PainelEntregaEmpreendimento";
+import {
+  Zap,
+  Bell,
+  Tv,
+  FileText,
+  Sun,
+  Moon,
+  Rows3,
+  LayoutGrid,
+  Menu,
+  X,
+  LogOut,
+  Lock,
+  User,
+  KeyRound,
+  Eye,
+  EyeOff,
+  ArrowRight,
+  ShieldCheck,
+  AlertTriangle,
+  Building2,
+  Activity,
+  ClipboardList,
+  CheckCircle2,
+  Wallet,
+  PiggyBank,
+  Plus,
+  BarChart3,
+  MessageSquareText,
+} from "lucide-react";
+import { QuadroConcreteirasView } from "../components/views/QuadroConcreteirasView";
+import { ComprasColetivasView } from "../components/views/ComprasColetivasView";
+import { MedicoesContratosView } from "../components/views/MedicoesContratosView";
+import { ImportacaoPlanilhasView } from "../components/views/ImportacaoPlanilhasView";
+import { CentralObrasVisualView } from "../components/views/CentralObrasVisualView";
+import {
+  type AutopilotConfig,
+  type AutopilotLogEntry,
+  type ResultadoParseWhatsApp,
+  DEFAULT_AUTOPILOT_CONFIG,
+  carregarAutopilotConfig,
+  salvarAutopilotConfig,
+  carregarAutopilotLogs,
+  registrarAutopilotLog,
+  detectarItensReposicaoAutomatica,
+  dispararNotificacaoNativa,
+} from "../lib/automationEngine";
 import type {
   PropostaFornecedorOnline,
   CronogramaEntregaEmpreendimento,
@@ -20,10 +61,48 @@ import {
   testarConexaoSupabase,
   carregarTudoSupabase,
   salvarChaveSupabase,
+  salvarChaveSupabaseDebounced,
+  buscarDeltaSupabase,
+  sincronizarFilaOfflineSupabase,
+  obterQuantidadeFilaOffline,
   sincronizarFornecedoresRelacional,
   carregarPropostasCotacao,
   type SupabaseHealth,
 } from "../lib/supabase";
+
+// Code-Splitting (Lazy Loading) de Módulos e Modais Pesados para inicialização ultra-rápida
+const ModalCompartilharCotacao = dynamic(
+  () => import("../components/cotacoes/ModalCompartilharCotacao").then((m) => m.ModalCompartilharCotacao),
+  { ssr: false }
+);
+const ModalImportarCotacaoMultiFormato = dynamic(
+  () => import("../components/cotacoes/ModalImportarCotacaoMultiFormato").then((m) => m.ModalImportarCotacaoMultiFormato),
+  { ssr: false }
+);
+const ModalOnePagerExecutivoPdf = dynamic(
+  () => import("../components/modals/ModalOnePagerExecutivoPdf").then((m) => m.ModalOnePagerExecutivoPdf),
+  { ssr: false }
+);
+const ModalVisualizarComparativoPdf = dynamic(
+  () => import("../components/modals/ModalVisualizarComparativoPdf").then((m) => m.ModalVisualizarComparativoPdf),
+  { ssr: false }
+);
+const ModalNotificarCargaWhatsApp = dynamic(
+  () => import("../components/modals/ModalNotificarCargaWhatsApp").then((m) => m.ModalNotificarCargaWhatsApp),
+  { ssr: false }
+);
+const TelaoExecutivoDiretoria = dynamic(
+  () => import("../components/views/TelaoExecutivoDiretoria").then((m) => m.TelaoExecutivoDiretoria),
+  { ssr: false }
+);
+const PainelEntregaEmpreendimento = dynamic(
+  () => import("../components/views/PainelEntregaEmpreendimento").then((m) => m.PainelEntregaEmpreendimento),
+  { ssr: false }
+);
+const ModalPilotoAutomatico = dynamic(
+  () => import("../components/modals/ModalPilotoAutomatico").then((m) => m.ModalPilotoAutomatico),
+  { ssr: false }
+);
 
 /* ========================================================================= */
 /* TIPOS E ESTRUTURA DE DADOS                                                */
@@ -404,7 +483,7 @@ interface FornecedorCotadoRapido {
   descontoValor?: number;
 }
 
-export const getItemPreco = (
+const getItemPreco = (
   item: ItemComparativoRapido,
   index: number
 ): number => {
@@ -2285,6 +2364,200 @@ export default function HomePage() {
   const [showModalComparativoPdf, setShowModalComparativoPdf] = useState<boolean>(false);
   const [showModalCompartilharCotacao, setShowModalCompartilharCotacao] = useState<boolean>(false);
   const [showModalOnePager, setShowModalOnePager] = useState<boolean>(false);
+  const [showModalPilotoAutomatico, setShowModalPilotoAutomatico] = useState<boolean>(false);
+  const [autopilotConfig, setAutopilotConfig] = useState<AutopilotConfig>(DEFAULT_AUTOPILOT_CONFIG);
+  const [autopilotLogs, setAutopilotLogs] = useState<AutopilotLogEntry[]>([]);
+
+  useEffect(() => {
+    setAutopilotConfig(carregarAutopilotConfig());
+    setAutopilotLogs(carregarAutopilotLogs());
+  }, []);
+
+  const handleAtualizarAutopilotConfig = (nova: AutopilotConfig) => {
+    setAutopilotConfig(nova);
+    salvarAutopilotConfig(nova);
+  };
+
+  const handleAtualizarFotoObra = (obraId: string, fotoBase64: string) => {
+    setObras((prev) => {
+      const atualizadas = prev.map((o) =>
+        o.id === obraId ? { ...o, fotoCapa: fotoBase64 } : o
+      );
+      try {
+        window.localStorage.setItem(OBRAS_STORAGE_KEY, JSON.stringify(atualizadas));
+      } catch {}
+      salvarChaveSupabase(OBRAS_STORAGE_KEY, atualizadas).catch(() => {});
+      return atualizadas;
+    });
+    dispararAviso("Foto de capa da obra atualizada com sucesso!");
+  };
+
+  const itensReposicaoCriticaAuto = useMemo(
+    () => detectarItensReposicaoAutomatica(estoque, solicitacoes),
+    [estoque, solicitacoes]
+  );
+
+  const handleCriarScAutomaticaWhatsApp = (parsed: ResultadoParseWhatsApp) => {
+    const numSeq = solicitacoes.length + 1;
+    const codigo = `SC-${new Date().getFullYear()}-${String(numSeq).padStart(4, "0")}`;
+    const novaSc: SolicitacaoCompra = {
+      id: `sc-auto-${Date.now()}`,
+      codigo,
+      obraId: parsed.obraIdDetectada || obras[0]?.id || "obra-1",
+      categoria: parsed.categoriaPrincipal,
+      solicitante: usuarioLogado?.nome || "Piloto Automático (WhatsApp)",
+      solicitanteCargo: usuarioLogado?.cargo || "Administrador",
+      urgencia: parsed.urgenciaDetectada,
+      dataAbertura: new Date().toLocaleDateString("pt-BR"),
+      horarioPedido: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+      origemCanteiro: true,
+      novoAlertaAdmin: true,
+      status: "Em Cotação",
+      itens: parsed.itens.map((it, i) => ({
+        id: `it-wpp-${Date.now()}-${i}`,
+        codigo: `ITEM-${String(i + 1).padStart(2, "0")}`,
+        descricao: it.descricao,
+        unidade: it.unidade,
+        quantidade: it.quantidade,
+        orcamentoUnitario: it.precoReferenciaHistorico || 0,
+      })),
+      propostas: [],
+    };
+
+    const novasSc = [novaSc, ...solicitacoes];
+    setSolicitacoes(novasSc);
+    salvarChaveSupabase(SOLICITACOES_STORAGE_KEY, novasSc).catch(() => {});
+    setAutopilotLogs(
+      registrarAutopilotLog(
+        "WHATSAPP_PARSER",
+        `SC ${codigo} criada automaticamente via WhatsApp`,
+        `${parsed.itens.length} insumo(s) para ${parsed.obraNomeDetectada} (${parsed.urgenciaDetectada})`
+      )
+    );
+    dispararAviso(`Solicitação ${codigo} criada automaticamente com ${parsed.itens.length} insumo(s)!`);
+    setActiveTab("Painel");
+    setPainelSubView("solicitacoes");
+  };
+
+  const handleCriarCotacaoAutomaticaWhatsApp = (
+    parsed: ResultadoParseWhatsApp,
+    fornecedoresSugeridos: FornecedorCadastro[]
+  ) => {
+    const novoId = `cot-auto-${Date.now()}`;
+    const numSeq = processosCotacoes.length + 1;
+    const codigo = `COT-${new Date().getFullYear()}-${String(numSeq).padStart(3, "0")}`;
+    const titulo = `${parsed.categoriaPrincipal} • ${parsed.obraNomeDetectada}`;
+
+    const fornsCotacao: FornecedorCotadoRapido[] = [0, 1, 2].map((idx) => {
+      const f = fornecedoresSugeridos[idx];
+      return {
+        nome: f?.empresa || `Fornecedor ${idx + 1}`,
+        vendedor: f?.vendedor || "",
+        telefone: f?.whatsapp || f?.telefone || "",
+        prazo: "3 a 5 dias úteis",
+        condicao: f?.condicaoPadrao || "28 DDL",
+        freteTipo: "CIF",
+        freteValor: 0,
+        descontoValor: 0,
+      };
+    });
+
+    const itensCotacao: ItemComparativoRapido[] = parsed.itens.map((it, idx) => ({
+      id: `item-auto-${Date.now()}-${idx}`,
+      nome: it.descricao,
+      quantidade: it.quantidade,
+      unidade: it.unidade,
+      preco1: 0,
+      preco2: 0,
+      preco3: 0,
+      precos: [0, 0, 0],
+    }));
+
+    const novoProcesso: ProcessoCotacao = {
+      id: novoId,
+      codigo,
+      titulo,
+      obraId: parsed.obraIdDetectada || obras[0]?.id || "",
+      obraNome: parsed.obraNomeDetectada,
+      categoria: parsed.categoriaPrincipal,
+      urgencia: parsed.urgenciaDetectada,
+      status: "Aguardando Fornecedores",
+      dataCriacao: new Date().toLocaleDateString("pt-BR"),
+      dataAtualizacao: new Date().toLocaleDateString("pt-BR"),
+      fornecedores: fornsCotacao,
+      itens: itensCotacao,
+    };
+
+    const novosProcessos = [novoProcesso, ...processosCotacoes];
+    isSwitchingCotacaoRef.current = novoId;
+    setProcessosCotacoes(novosProcessos);
+    setCotacaoAtivaId(novoId);
+    setComparativoTitulo(titulo);
+    setComparativoObraId(novoProcesso.obraId);
+    setComparativoCategoria(parsed.categoriaPrincipal);
+    setComparativoFornecedores(fornsCotacao);
+    setComparativoItens(itensCotacao);
+    salvarChaveSupabase(PROCESSOS_COTACOES_STORAGE_KEY, novosProcessos).catch(() => {});
+
+    setAutopilotLogs(
+      registrarAutopilotLog(
+        "AUTO_COTACAO",
+        `Mapa ${codigo} montado automaticamente`,
+        `${itensCotacao.length} item(ns) + ${fornecedoresSugeridos.length} fornecedor(es) sugerido(s) por categoria`
+      )
+    );
+    dispararAviso(`Mapa de Cotação ${codigo} montado automaticamente com Top ${fornecedoresSugeridos.length} fornecedores!`);
+    setActiveTab("Cotacoes");
+  };
+
+  const handleGerarReposicaoEstoqueAutomatica = (itensCriticos: ItemEstoque[]) => {
+    if (!itensCriticos || itensCriticos.length === 0) return;
+    const numSeq = solicitacoes.length + 1;
+    const codigo = `SC-REP-${String(numSeq).padStart(3, "0")}`;
+    const primeiraObra = itensCriticos[0]?.obraId || obras[0]?.id || "obra-1";
+
+    const novaSc: SolicitacaoCompra = {
+      id: `sc-rep-${Date.now()}`,
+      codigo,
+      obraId: primeiraObra,
+      categoria: itensCriticos[0]?.categoria || "Alvenaria & Vedações",
+      solicitante: "Piloto Automático (Estoque Mínimo)",
+      solicitanteCargo: "Almoxarife",
+      urgencia: "Alta",
+      dataAbertura: new Date().toLocaleDateString("pt-BR"),
+      horarioPedido: new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }),
+      origemCanteiro: true,
+      novoAlertaAdmin: true,
+      status: "Enviado / Aguardando Compras",
+      itens: itensCriticos.map((it, i) => {
+        const alvo = Math.max(Number(it.pontoReposicao) || 0, Number(it.estoqueMinimo) * 2 || 10);
+        const qtdRepor = Math.max(1, Math.ceil(alvo - (Number(it.saldoAtual) || 0)));
+        return {
+          id: `it-rep-${Date.now()}-${i}`,
+          codigo: it.codigo || `REP-${i + 1}`,
+          descricao: it.descricao,
+          unidade: it.unidade || "un",
+          quantidade: qtdRepor,
+          orcamentoUnitario: Number(it.custoMedio) || 0,
+        };
+      }),
+      propostas: [],
+    };
+
+    const novasSc = [novaSc, ...solicitacoes];
+    setSolicitacoes(novasSc);
+    salvarChaveSupabase(SOLICITACOES_STORAGE_KEY, novasSc).catch(() => {});
+    setAutopilotLogs(
+      registrarAutopilotLog(
+        "AUTO_REPOSICAO",
+        `SC de Reposição ${codigo} gerada automaticamente`,
+        `${itensCriticos.length} insumo(s) abaixo do estoque mínimo incluído(s) para cotação`
+      )
+    );
+    dispararAviso(`SC de Reposição ${codigo} criada automaticamente para ${itensCriticos.length} insumo(s) críticos!`);
+    setActiveTab("Painel");
+    setPainelSubView("solicitacoes");
+  };
   const [toastNovaProposta, setToastNovaProposta] = useState<{
     cotacaoId: string;
     fornecedorNome: string;
@@ -3542,7 +3815,7 @@ CREATE POLICY "Acesso publico comparativos" ON public.comparativos FOR ALL USING
     if (!storageCarregado) return;
     try {
       window.localStorage.setItem(ESTOQUE_STORAGE_KEY, JSON.stringify(estoque));
-      salvarChaveSupabase(ESTOQUE_STORAGE_KEY, estoque).catch(() => {});
+      salvarChaveSupabaseDebounced(ESTOQUE_STORAGE_KEY, estoque, 600);
     } catch {
       // ignore
     }
@@ -3620,7 +3893,7 @@ CREATE POLICY "Acesso publico comparativos" ON public.comparativos FOR ALL USING
     }
   }, [duplicidades, storageCarregado]);
 
-  // Sincroniza e salva cotações continuamente em tempo real
+  // Sincroniza e salva cotações com Debounce de 350ms (60fps na digitação, zero travamento de UI)
   useEffect(() => {
     if (!storageCarregado || !cotacaoAtivaId) return;
 
@@ -3630,102 +3903,98 @@ CREATE POLICY "Acesso publico comparativos" ON public.comparativos FOR ALL USING
       return;
     }
 
-    try {
-      const dadosSalvar = {
-        titulo: comparativoTitulo,
-        obraId: comparativoObraId,
-        categoria: comparativoCategoria,
-        fornecedores: comparativoFornecedores,
-        itens: comparativoItens,
-      };
-      window.localStorage.setItem(
-        COMPARATIVO_STORAGE_KEY,
-        JSON.stringify(dadosSalvar)
-      );
-    } catch {}
-
-    setProcessosCotacoes((prev) => {
-      const idx = prev.findIndex((p) => p.id === cotacaoAtivaId);
-      const atual = idx !== -1 ? prev[idx] : null;
-      const obraSel = obras.find((o) => o.id === comparativoObraId);
-
-      const validos = (comparativoFornecedores || [])
-        .map((forn, fIdx) => {
-          const sub = (comparativoItens || []).reduce((acc, it) => {
-            const p = getItemPreco(it, fIdx);
-            return acc + (it.quantidade || 0) * p;
-          }, 0);
-          const frete = forn?.freteValor || 0;
-          const desc = forn?.descontoValor || 0;
-          const tot = Math.max(0, sub + frete - desc);
-          return { nome: forn?.nome, total: tot, index: fIdx };
-        })
-        .filter((f) => f.total > 0 && f.nome && f.nome.trim() !== "");
-
-      let menorVal = 0;
-      let melhorNome = "";
-      if (validos.length > 0) {
-        validos.sort((a, b) => a.total - b.total);
-        menorVal = validos[0].total;
-        melhorNome = validos[0].nome;
-      }
-
-      const anoAtual = new Date().getFullYear();
-      const atualizado: ProcessoCotacao = {
-        id: cotacaoAtivaId,
-        codigo: atual?.codigo || `COT-${anoAtual}-001`,
-        titulo: comparativoTitulo || atual?.titulo || "Cotação de Insumos #001",
-        obraId: comparativoObraId,
-        obraNome: obraSel?.nome || atual?.obraNome || "Todas as Obras / Canteiro Central",
-        categoria: comparativoCategoria || atual?.categoria || "Geral / Suprimentos",
-        status: atual?.status || "Aguardando Fornecedores",
-        dataCriacao: atual?.dataCriacao || new Date().toLocaleDateString("pt-BR"),
-        fornecedores: comparativoFornecedores,
-        itens: comparativoItens,
-        menorValor: menorVal,
-        melhorFornecedorNome: melhorNome,
-        savingGerado: resumoComparativo?.savingGlobal || 0,
-        solicitacaoOrigemId: atual?.solicitacaoOrigemId,
-        solicitanteNome: atual?.solicitanteNome,
-        urgencia: atual?.urgencia,
-        dataAtualizacao:
-          new Date().toLocaleDateString("pt-BR") +
-          " " +
-          new Date().toLocaleTimeString("pt-BR", {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-      };
-
-      let novaLista = [...prev];
-      if (idx === -1) {
-        novaLista = [atualizado, ...prev];
-      } else {
-        novaLista[idx] = atualizado;
-      }
-
+    const timer = setTimeout(() => {
       try {
+        const dadosSalvar = {
+          titulo: comparativoTitulo,
+          obraId: comparativoObraId,
+          categoria: comparativoCategoria,
+          fornecedores: comparativoFornecedores,
+          itens: comparativoItens,
+        };
         window.localStorage.setItem(
-          PROCESSOS_COTACOES_STORAGE_KEY,
-          JSON.stringify(novaLista)
-        );
-        salvarChaveSupabase(PROCESSOS_COTACOES_STORAGE_KEY, novaLista).catch(
-          () => {}
+          COMPARATIVO_STORAGE_KEY,
+          JSON.stringify(dadosSalvar)
         );
       } catch {}
 
-      // Garante que insumos desta cotação estejam catalogados no Almoxarifado com SKU
-      if (Array.isArray(comparativoItens) && comparativoItens.length > 0) {
-        sincronizarInsumosAoEstoque(
-          comparativoItens,
-          comparativoCategoria,
-          comparativoObraId,
-          obraSel?.nome
-        );
-      }
+      setProcessosCotacoes((prev) => {
+        const idx = prev.findIndex((p) => p.id === cotacaoAtivaId);
+        const atual = idx !== -1 ? prev[idx] : null;
+        const obraSel = obras.find((o) => o.id === comparativoObraId);
 
-      return novaLista;
-    });
+        const validos = (comparativoFornecedores || [])
+          .map((forn, fIdx) => {
+            const sub = (comparativoItens || []).reduce((acc, it) => {
+              const p = getItemPreco(it, fIdx);
+              return acc + (it.quantidade || 0) * p;
+            }, 0);
+            const frete = forn?.freteValor || 0;
+            const desc = forn?.descontoValor || 0;
+            const tot = Math.max(0, sub + frete - desc);
+            return { nome: forn?.nome, total: tot, index: fIdx };
+          })
+          .filter((f) => f.total > 0 && f.nome && f.nome.trim() !== "");
+
+        let menorVal = 0;
+        let melhorNome = "";
+        if (validos.length > 0) {
+          validos.sort((a, b) => a.total - b.total);
+          menorVal = validos[0].total;
+          melhorNome = validos[0].nome;
+        }
+
+        const anoAtual = new Date().getFullYear();
+        const atualizado: ProcessoCotacao = {
+          id: cotacaoAtivaId,
+          codigo: atual?.codigo || `COT-${anoAtual}-001`,
+          titulo: comparativoTitulo || atual?.titulo || "Cotação de Insumos #001",
+          obraId: comparativoObraId,
+          obraNome: obraSel?.nome || atual?.obraNome || "Todas as Obras / Canteiro Central",
+          categoria: comparativoCategoria || atual?.categoria || "Geral / Suprimentos",
+          status: atual?.status || "Aguardando Fornecedores",
+          dataCriacao: atual?.dataCriacao || new Date().toLocaleDateString("pt-BR"),
+          fornecedores: comparativoFornecedores,
+          itens: comparativoItens,
+          menorValor: menorVal,
+          melhorFornecedorNome: melhorNome,
+          savingGerado: resumoComparativo?.savingGlobal || 0,
+          solicitacaoOrigemId: atual?.solicitacaoOrigemId,
+          solicitanteNome: atual?.solicitanteNome,
+          urgencia: atual?.urgencia,
+          dataAtualizacao:
+            new Date().toLocaleDateString("pt-BR") +
+            " " +
+            new Date().toLocaleTimeString("pt-BR", {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+        };
+
+        let novaLista = [...prev];
+        if (idx === -1) {
+          novaLista = [atualizado, ...prev];
+        } else {
+          novaLista[idx] = atualizado;
+        }
+
+        try {
+          window.localStorage.setItem(
+            PROCESSOS_COTACOES_STORAGE_KEY,
+            JSON.stringify(novaLista)
+          );
+          salvarChaveSupabaseDebounced(
+            PROCESSOS_COTACOES_STORAGE_KEY,
+            novaLista,
+            600
+          );
+        } catch {}
+
+        return novaLista;
+      });
+    }, 350);
+
+    return () => clearTimeout(timer);
   }, [
     comparativoTitulo,
     comparativoObraId,
@@ -3735,6 +4004,105 @@ CREATE POLICY "Acesso publico comparativos" ON public.comparativos FOR ALL USING
     cotacaoAtivaId,
     storageCarregado,
   ]);
+
+  // Catalogação automática no Almoxarifado (Debounced 1500ms após parar de digitar para evitar palavras incompletas)
+  useEffect(() => {
+    if (!storageCarregado || !Array.isArray(comparativoItens) || comparativoItens.length === 0) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      const obraSel = obras.find((o) => o.id === comparativoObraId);
+      const itensValidos = comparativoItens.filter(
+        (it) => (it.nome || "").trim().length >= 3
+      );
+      if (itensValidos.length > 0) {
+        sincronizarInsumosAoEstoque(
+          itensValidos,
+          comparativoCategoria,
+          comparativoObraId,
+          obraSel?.nome
+        );
+      }
+    }, 1500);
+
+    return () => clearTimeout(timer);
+  }, [comparativoItens, comparativoCategoria, comparativoObraId, storageCarregado]);
+
+  // Motor de Sincronização Delta em Tempo Real & Reconexão Automática de Canteiro (Offline -> Online)
+  useEffect(() => {
+    if (!storageCarregado) return;
+
+    const handleReconectouInternet = async () => {
+      const pendentes = obterQuantidadeFilaOffline();
+      if (pendentes > 0) {
+        const enviados = await sincronizarFilaOfflineSupabase();
+        if (enviados > 0) {
+          dispararAviso(
+            `Conexão restabelecida! ${enviados} registro(s) da fila offline sincronizado(s) com a nuvem.`
+          );
+        }
+      }
+      const health = await testarConexaoSupabase();
+      setSupabaseStatus(health);
+    };
+
+    window.addEventListener("online", handleReconectouInternet);
+
+    // Polling de Delta ultra-leve (consulta apenas metadados updated_at e baixa só o que mudou)
+    const deltaInterval = setInterval(async () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      const mudancas = await buscarDeltaSupabase([
+        ORDENS_STORAGE_KEY,
+        SOLICITACOES_STORAGE_KEY,
+        PROCESSOS_COTACOES_STORAGE_KEY,
+        OBRAS_STORAGE_KEY,
+        FORNECEDORES_STORAGE_KEY,
+      ]);
+      if (!mudancas) return;
+
+      if (Array.isArray(mudancas[ORDENS_STORAGE_KEY]) && mudancas[ORDENS_STORAGE_KEY].length > 0) {
+        setOrdens(mudancas[ORDENS_STORAGE_KEY]);
+        try {
+          window.localStorage.setItem(
+            ORDENS_STORAGE_KEY,
+            JSON.stringify(mudancas[ORDENS_STORAGE_KEY])
+          );
+        } catch {}
+        if (autopilotConfig.autoNotificacoesDesktop) {
+          dispararNotificacaoNativa(
+            "Ordens de Compra Atualizadas",
+            "Uma Ordem de Compra foi atualizada ou aprovada pela Diretoria em tempo real."
+          );
+        }
+      }
+      if (Array.isArray(mudancas[SOLICITACOES_STORAGE_KEY])) {
+        setSolicitacoes(mudancas[SOLICITACOES_STORAGE_KEY]);
+        try {
+          window.localStorage.setItem(
+            SOLICITACOES_STORAGE_KEY,
+            JSON.stringify(mudancas[SOLICITACOES_STORAGE_KEY])
+          );
+        } catch {}
+        if (autopilotConfig.autoNotificacoesDesktop) {
+          dispararNotificacaoNativa(
+            "Nova Movimentação do Canteiro",
+            "Uma Solicitação de Compra foi criada ou atualizada pela equipe de obra."
+          );
+        }
+      }
+      if (Array.isArray(mudancas[OBRAS_STORAGE_KEY]) && mudancas[OBRAS_STORAGE_KEY].length > 0) {
+        setObras(mudancas[OBRAS_STORAGE_KEY]);
+      }
+      if (Array.isArray(mudancas[FORNECEDORES_STORAGE_KEY]) && mudancas[FORNECEDORES_STORAGE_KEY].length > 0) {
+        setFornecedores(mudancas[FORNECEDORES_STORAGE_KEY]);
+      }
+    }, 12000);
+
+    return () => {
+      window.removeEventListener("online", handleReconectouInternet);
+      clearInterval(deltaInterval);
+    };
+  }, [storageCarregado]);
 
   // Notificações e Alertas do Sistema em Tempo Real
   const notificacoesSistema = useMemo(
@@ -10967,27 +11335,27 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
       {/* MENU LATERAL DESLIZANTE (DRAWER) - LIBERA 100% DA LARGURA DA TELA */}
       {/* ================================================================= */}
       <aside
-        className={`no-print fixed top-0 bottom-0 left-0 z-50 w-72 bg-slate-900 text-white flex flex-col justify-between h-full shadow-2xl transition-transform duration-300 ease-in-out ${
-          menuLateralAberto ? "translate-x-0" : "-translate-x-full"
+        className={`no-print fixed lg:static top-0 bottom-0 left-0 z-50 w-64 xl:w-72 shrink-0 bg-[#0E1A12] text-white flex flex-col justify-between h-full shadow-2xl lg:shadow-none border-r border-[#213628] transition-transform duration-300 ease-in-out ${
+          menuLateralAberto ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
         <div>
           {/* Identidade Dinâmica da Construtora + Botão Fechar Menu */}
-          <div className="h-20 px-4 border-b border-slate-800 flex items-center justify-between gap-3">
+          <div className="h-20 px-4 border-b border-[#1E3124] flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="bg-white p-1 rounded-lg border border-amber-300/40 shadow-xs shrink-0 flex items-center justify-center">
+              <div className="bg-white p-1.5 rounded-xl border border-[#C8A253]/50 shadow-xs shrink-0 flex items-center justify-center">
                 <img
                   src="/logo.png"
                   alt="JC Bauer Empreendimentos"
-                  className="h-10 w-auto object-contain"
+                  className="h-9 w-auto object-contain"
                 />
               </div>
               <div className="min-w-0">
-                <div className="font-extrabold text-sm text-white tracking-wide truncate">
+                <div className="font-extrabold text-sm text-white tracking-wider truncate">
                   JC BAUER
                 </div>
-                <div className="text-[11px] text-amber-400 font-semibold truncate">
-                  Empreendimentos & Obras
+                <div className="text-[10px] text-[#DFC07A] font-semibold uppercase tracking-widest truncate">
+                  Suprimentos & Obras
                 </div>
               </div>
             </div>
@@ -10995,12 +11363,10 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
             <button
               type="button"
               onClick={() => setMenuLateralAberto(false)}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition cursor-pointer shrink-0"
+              className="lg:hidden p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition cursor-pointer shrink-0"
               title="Fechar menu lateral"
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
+              <X className="w-4 h-4" />
             </button>
           </div>
 
@@ -11221,22 +11587,21 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
       {/* ÁREA PRINCIPAL (100% DA LARGURA DA TELA - SEM AMONTOADO)          */}
       {/* ================================================================= */}
       <div className="flex-1 flex flex-col min-w-0 h-full overflow-hidden w-full">
-        {/* HEADER SUPERIOR FIXO (h-16 shrink-0, sticky z-20) */}
-        <header className="no-print sticky top-0 z-20 h-16 shrink-0 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4">
-          {/* Esquerda: Botão Menu (Hamburger) + Título da Aba Atual */}
+        {/* HEADER SUPERIOR FIXO ARQUITETÔNICO JC BAUER */}
+        <header className="no-print sticky top-0 z-20 h-16 shrink-0 bg-white/95 backdrop-blur-md border-b border-[#E5E1D8] px-4 sm:px-6 flex items-center justify-between gap-3">
+          {/* Esquerda: Botão Menu + Título da Aba Atual */}
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMenuLateralAberto((prev) => !prev)}
-              className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-2 text-xs font-bold transition shadow-xs cursor-pointer shrink-0"
+              className="lg:hidden px-3 py-1.5 rounded-xl bg-[#0E1A12] hover:bg-[#192F20] text-white flex items-center gap-2 text-xs font-bold transition shadow-xs border border-[#C8A253]/30 cursor-pointer shrink-0"
               title="Abrir / Fechar Menu Lateral de Navegação"
             >
-              <svg className="w-4 h-4 text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
+              <Menu className="w-4 h-4 text-[#DFC07A]" />
               <span>Menu</span>
             </button>
-            <h1 className="text-base font-bold text-slate-900 whitespace-nowrap">
+            <div className="h-5 w-px bg-[#E5E1D8] hidden sm:block" />
+            <h1 className="text-sm sm:text-base font-extrabold text-[#141916] tracking-tight truncate">
               {tituloAbaAtual[activeTab]}
             </h1>
             {novosPedidosCanteiroCount > 0 && (
@@ -11245,49 +11610,67 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                   setActiveTab("Painel");
                   setPainelSubView("solicitacoes");
                 }}
-                className="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
+                className="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-1.5 shrink-0 transition cursor-pointer"
                 title="Ver novas solicitações de compras enviadas pelos canteiros"
               >
-                <span>🔔</span> {novosPedidosCanteiroCount} Novo(s)
+                <Bell className="w-3.5 h-3.5" />
+                <span>{novosPedidosCanteiroCount} Novo(s)</span>
               </button>
             )}
           </div>
 
-          {/* Direita: Notificações + Selo do Perfil + Select de Obra + Botão Primário + Sair */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          {/* Direita: Piloto Automático + Nuvem + Notificações + Obra + Atalhos + Tema + Sair */}
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Botão Central Piloto Automático 100% Gratuito */}
+            <button
+              type="button"
+              onClick={() => setShowModalPilotoAutomatico(true)}
+              className="px-3 py-1.5 rounded-xl bg-[#0E1A12] hover:bg-[#1A2F21] text-[#DFC07A] border border-[#C8A253]/40 text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+              title="Piloto Automático JC Bauer — Conversor WhatsApp para Pedido, Top 3 Fornecedores e Regras Gratuitas"
+            >
+              <Zap className="w-3.5 h-3.5 text-[#DFC07A]" />
+              <span className="hidden lg:inline">Piloto Automático</span>
+              {itensReposicaoCriticaAuto.length > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-[#0E1A12] text-[10px] font-black">
+                  {itensReposicaoCriticaAuto.length}
+                </span>
+              )}
+            </button>
+
             {/* Indicador Nuvem Supabase */}
             <button
               type="button"
               onClick={() => setActiveTab("Configuracoes")}
-              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${
+              className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                 supabaseStatus.schemaReady
                   ? "bg-emerald-50/80 hover:bg-emerald-100/80 border-emerald-200 text-emerald-800"
                   : supabaseStatus.connected
                   ? "bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800"
-                  : "bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-600"
+                  : "bg-[#FAF9F6] hover:bg-[#F4F2EE] border-[#E5E1D8] text-slate-600"
               }`}
               title={supabaseStatus.message}
             >
               <span
                 className={`w-2 h-2 rounded-full ${
                   supabaseStatus.schemaReady
-                    ? "bg-emerald-500"
+                    ? "bg-emerald-500 animate-pulse"
                     : supabaseStatus.connected
                     ? "bg-amber-500"
                     : "bg-slate-400"
                 }`}
               />
-              <span>Nuvem</span>
+              <span className="hidden xl:inline">Nuvem</span>
             </button>
-            {/* Botão de Notificações com Badge */}
+
+            {/* Botão de Notificações */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setShowNotificacoesModal(!showNotificacoesModal)}
-                className="relative p-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                className="relative p-2 rounded-xl bg-[#FAF9F6] hover:bg-[#F0EDE6] text-slate-700 border border-[#E5E1D8] transition cursor-pointer"
                 title="Central de Notificações e Alertas Preventivos"
               >
-                <span className="text-base">🔔</span>
+                <Bell className="w-4 h-4" />
                 {notificacoesSistema.length > 0 && (
                   <span className="absolute -top-1 -right-1 px-1.5 py-0.2 bg-rose-600 text-white rounded-full text-[10px] font-bold">
                     {notificacoesSistema.length}
@@ -11299,7 +11682,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
             <select
               value={obraFiltro}
               onChange={(e) => setObraFiltro(e.target.value)}
-              className="bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+              className="bg-[#FAF9F6] hover:bg-[#F0EDE6] border border-[#E5E1D8] rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#C8A253] cursor-pointer max-w-[170px] truncate"
             >
               <option value="ALL">Todas as Obras ({obras.length})</option>
               {obras.map((o) => (
@@ -11313,75 +11696,69 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
             <button
               type="button"
               onClick={() => setActiveTab("Telao")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 border ${
+              className={`px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 border ${
                 activeTab === "Telao"
-                  ? "bg-slate-900 text-amber-400 border-slate-900 shadow-xs"
-                  : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+                  ? "bg-[#0E1A12] text-[#DFC07A] border-[#C8A253]/50 shadow-xs"
+                  : "bg-[#FAF9F6] hover:bg-[#F0EDE6] text-slate-700 border-[#E5E1D8]"
               }`}
               title="Abrir o Telão Executivo da Diretoria (Sala de Guerra / TV em Tempo Real)"
             >
-              <span>📺</span>
-              <span className="hidden xl:inline">Telão Diretor</span>
+              <Tv className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">Telão</span>
             </button>
 
             {/* Botão One-Pager Diretoria */}
             <button
               type="button"
               onClick={() => setShowModalOnePager(true)}
-              className="px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 border bg-white hover:bg-indigo-50/60 text-indigo-900 border-slate-200"
+              className="px-2.5 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 border bg-[#FAF9F6] hover:bg-[#F0EDE6] text-slate-700 border-[#E5E1D8]"
               title="Gerar Lâmina Executiva Mensal da Diretoria (PDF A4 Paisagem)"
             >
-              <span>📑</span>
-              <span className="hidden xl:inline">One-Pager</span>
+              <FileText className="w-3.5 h-3.5 text-[#9E7B34]" />
+              <span className="hidden 2xl:inline">One-Pager</span>
             </button>
 
-            {/* Alternador de Modo Noturno Verde Militar */}
+            {/* Alternador de Modo Noturno Verde Floresta */}
             <button
               type="button"
               onClick={handleToggleTema}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 border ${
+              className={`p-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 cursor-pointer shrink-0 border ${
                 temaEscuro
-                  ? "bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-500 shadow-md font-extrabold"
-                  : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200"
+                  ? "bg-[#C8A253] hover:bg-[#DFC07A] text-[#0E1A12] border-[#C8A253]"
+                  : "bg-[#FAF9F6] hover:bg-[#F0EDE6] text-slate-700 border-[#E5E1D8]"
               }`}
               title={
                 temaEscuro
-                  ? "Clique para voltar imediatamente ao Modo Claro Tradicional"
-                  : "Ativar Modo Noturno Verde Militar (Descanso visual no padrão JC Bauer)"
+                  ? "Alternar para Modo Claro Arquitetônico"
+                  : "Ativar Modo Noturno Verde Floresta & Latão"
               }
             >
-              <span>{temaEscuro ? "☀️" : "🌙"}</span>
-              <span className="font-bold">
-                {temaEscuro ? "☀️ Voltar ao Modo Claro" : "🌙 Verde Militar"}
-              </span>
+              {temaEscuro ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            {/* Alternador de Densidade Visual (Compacto vs Confortável) */}
+            {/* Alternador de Densidade Visual */}
             <button
               type="button"
               onClick={handleToggleDensidade}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer shrink-0 border ${
+              className={`p-2 rounded-xl text-xs font-semibold transition flex items-center cursor-pointer shrink-0 border ${
                 densidadeCompacta
-                  ? "bg-emerald-50 text-emerald-800 border-emerald-300 dark:bg-[#1a3020] dark:text-[#a4d4b4] dark:border-[#2f5538]"
-                  : "bg-white hover:bg-slate-50 text-slate-700 border-slate-200 dark:bg-[#132217] dark:text-slate-300 dark:border-[#243b2a]"
+                  ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                  : "bg-[#FAF9F6] hover:bg-[#F0EDE6] text-slate-700 border-[#E5E1D8]"
               }`}
               title={
                 densidadeCompacta
                   ? "Alternar para Densidade Confortável"
-                  : "Alternar para Densidade Compacta (Mais itens por tela sem rolagem)"
+                  : "Alternar para Densidade Compacta"
               }
             >
-              <span>{densidadeCompacta ? "📐" : "🪟"}</span>
-              <span className="hidden xl:inline">
-                {densidadeCompacta ? "Compacto" : "Conforto"}
-              </span>
+              {densidadeCompacta ? <Rows3 className="w-4 h-4" /> : <LayoutGrid className="w-4 h-4" />}
             </button>
 
             {renderBotaoPrimarioHeader()}
 
             {/* Perfil & Sair */}
-            <div className="flex items-center pl-1 border-l border-slate-200 gap-1.5">
-              <div className="hidden 2xl:flex flex-col text-right pr-1">
+            <div className="flex items-center pl-2 border-l border-[#E5E1D8] gap-2">
+              <div className="hidden 2xl:flex flex-col text-right">
                 <span className="text-[11px] font-bold text-slate-900 leading-tight">
                   {usuarioLogado.nome}
                 </span>
@@ -11391,10 +11768,10 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
               </div>
               <button
                 onClick={handleLogout}
-                className="px-2.5 py-1.5 rounded-lg hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 hover:border-rose-200 text-xs font-medium transition cursor-pointer"
+                className="p-2 rounded-xl hover:bg-rose-50 text-slate-500 hover:text-rose-700 border border-[#E5E1D8] hover:border-rose-200 transition cursor-pointer"
                 title="Encerrar sessão ou trocar de perfil"
               >
-                Sair
+                <LogOut className="w-4 h-4" />
               </button>
             </div>
           </div>
@@ -11458,890 +11835,27 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
           )}
 
           {/* ============================================================= */}
-          {/* ABA 1: PAINEL DE COMPRAS & INFOGRÁFICO DE CUSTOS / SAVING     */}
+          {/* ABA 1: PAINEL DE COMPRAS & COMMAND CENTER JC BAUER            */}
           {/* ============================================================= */}
           {activeTab === "Painel" && (
-            <div className="space-y-6">
-              {/* 4 Cards de KPI limpos no topo (Regra do Número Único, 3 linhas simples) */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Solicitações em Aberto
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                    {kpisPainel.emAberto}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Em categorias da obra
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Cotações Concluídas
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                    {kpisPainel.concluidas}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Processos homologados
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Custo Fechado Contratado
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                    {formatBRL(kpisPainel.volumeContratado)}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Volume negociado nas obras
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Economia Gerada (Saving)
-                  </div>
-                  <div className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
-                    {formatBRL(kpisPainel.savingTotal)}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Redução direta nas compras
-                  </div>
-                </div>
-              </div>
-
-              {/* Barra Seletora de Visão (Modo Geral Consolidado vs Por Empreendimento) + Alternador de Sub-Aba */}
-              <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-semibold text-slate-600 mr-1">
-                    Visão do Empreendimento:
-                  </span>
-                  <button
-                    onClick={() => setObraFiltro("ALL")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                      obraFiltro === "ALL"
-                        ? "bg-slate-900 text-white"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                    }`}
-                  >
-                    Visão Geral Consolidada ({obras.length === 0 ? "0 Obras" : "Todas as Obras"})
-                  </button>
-                  {obras.map((ob) => (
-                    <button
-                      key={ob.id}
-                      onClick={() => setObraFiltro(ob.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                        obraFiltro === ob.id
-                          ? "bg-emerald-700 text-white"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                      }`}
-                    >
-                      {ob.nome}
-                    </button>
-                  ))}
-                  <button
-                    type="button"
-                    onClick={() => setShowModalNovaObra(true)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 transition flex items-center gap-1 shadow-xs"
-                    title="Cadastrar novo canteiro ou obra"
-                  >
-                    <span>+</span>
-                    <span>Nova Obra</span>
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setActiveTab("DesempenhoFinanceiro")}
-                    className="px-3.5 py-1.5 rounded-lg text-xs font-bold transition bg-emerald-700 hover:bg-emerald-800 text-white flex items-center gap-1.5 shadow-xs"
-                    title="Acessar o novo Dashboard Financeiro Completo com Gráficos Diários e BI"
-                  >
-                    <span>📊</span>
-                    <span>Novo BI & Desempenho Financeiro ➔</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* ========================================================= */}
-              {/* SEMÁFORO DE CUSTO: ORÇADO VS REALIZADO POR DISCIPLINA       */}
-              {/* Governança & Decisão em 5 Segundos (Pilar 1 da Diretoria)  */}
-              {/* ========================================================= */}
-              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-2xl animate-pulse">🚦</span>
-                      <h2 className="text-base font-black text-slate-900 tracking-tight">
-                        Semáforo de Custo: Orçado vs. Realizado por Disciplina
-                      </h2>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-800 border border-rose-300">
-                        Tempo Real
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500">
-                      Cruzamento em tempo real do avanço físico medido com o comprometimento financeiro em Ordens de Compra.
-                      Alertas vermelhos piscantes identificam estouro de margem antes que o dinheiro saia do caixa.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setShowModalOnePager(true)}
-                      className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-500 hover:to-indigo-600 text-white font-bold text-xs transition flex items-center gap-1.5 shadow-xs border border-indigo-500/40 cursor-pointer"
-                      title="Gerar e imprimir a lâmina executiva One-Pager em PDF A4 Paisagem"
-                    >
-                      <span>📑</span>
-                      <span>One-Pager Diretoria (PDF)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab("Telao")}
-                      className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-cyan-300 font-bold text-xs transition flex items-center gap-1.5 shadow-xs cursor-pointer border border-slate-700"
-                      title="Ver este painel no Telão 4K da Sala de Guerra"
-                    >
-                      <span>📺</span>
-                      <span>Modo Telão 4K</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Grade de Disciplinas Estruturadas (100% DINÂMICA VIA SUPABASE & ORDENS DE COMPRA) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {(() => {
-                    const ordensAtivas = obraFiltro === "ALL"
-                      ? ordens
-                      : ordens.filter((o) => o.obraId === obraFiltro);
-
-                    const solicitacoesAtivas = obraFiltro === "ALL"
-                      ? solicitacoes
-                      : solicitacoes.filter((s) => s.obraId === obraFiltro);
-
-                    return CATEGORIAS_CONSTRUCAO.map((catNome, idx) => {
-                      const matchCat = (categoriaItem: string) => {
-                        const itemCat = (categoriaItem || "").trim().toLowerCase();
-                        const discCat = catNome.trim().toLowerCase();
-                        if (!itemCat) return false;
-                        if (itemCat === discCat) return true;
-                        // Diferenciação estrita de Instalações
-                        if (discCat.includes("hidro") || discCat.includes("sanit")) {
-                          return itemCat.includes("hidro") || itemCat.includes("sanit") || itemCat.includes("hidráulica");
-                        }
-                        if (discCat.includes("elétric") || discCat.includes("dados")) {
-                          return itemCat.includes("elétric") || itemCat.includes("dados") || itemCat.includes("energia");
-                        }
-                        const palavraChave = discCat.split(" ")[0];
-                        return itemCat.includes(palavraChave) || discCat.includes(itemCat);
-                      };
-
-                      const ocsCat = ordensAtivas.filter((o) => matchCat(o.categoria));
-                      const scsCat = solicitacoesAtivas.filter((s) => matchCat(s.categoria));
-
-                      const realizado = ocsCat.reduce((acc, o) => acc + (Number(o.valorTotal) || 0), 0);
-                      const orcadoScs = scsCat.reduce((acc, s) =>
-                        acc + (s.itens || []).reduce((iAcc, it) => iAcc + (Number(it.quantidade) * (Number(it.orcamentoUnitario) || 0)), 0),
-                        0
-                      );
-                      const savingCat = ocsCat.reduce((acc, o) => acc + (Number(o.savingGerado) || 0), 0);
-                      const orcado = orcadoScs > 0 ? orcadoScs : (realizado > 0 ? Math.round(realizado * 1.15) : 0);
-                      const saldoDisponivel = orcado - realizado;
-
-                      const itensNomes = Array.from(new Set(
-                        ocsCat.flatMap((o) => (o.itens || []).map((it) => it.descricao || it.codigo)).filter(Boolean)
-                      ));
-                      const itensTexto = itensNomes.length > 0
-                        ? itensNomes.slice(0, 3).join(", ") + (itensNomes.length > 3 ? (" (+" + (itensNomes.length - 3) + ")") : "")
-                        : "Nenhum insumo lançado nesta disciplina.";
-
-                      // Avanço físico a partir dos diários da obra
-                      const diariosCat = diariosObra.filter((d) =>
-                        (obraFiltro === "ALL" || d.obraId === obraFiltro) &&
-                        ((d.etapaObra || "").toLowerCase().includes(catNome.split(" ")[0].toLowerCase()) ||
-                         (d.atividades || "").toLowerCase().includes(catNome.split(" ")[0].toLowerCase()))
-                      );
-                      const avancoFisico = diariosCat.length > 0
-                        ? Math.max(...diariosCat.map((d) => Number(d.avancoPercentual) || 0), 0)
-                        : (realizado > 0 ? Math.min(Math.round((realizado / Math.max(orcado, 1)) * 100), 100) : 0);
-
-                      const percComprometido = orcado > 0 ? Math.round((realizado / orcado) * 100) : (realizado > 0 ? 100 : 0);
-
-                      let statusCor: "verde" | "amarelo" | "vermelho" = "verde";
-                      let statusBadge = "🟢 DENTRO DA MARGEM";
-                      let alertaTexto = "Consumo aderente ao cronograma de suprimentos da obra.";
-
-                      if (realizado === 0 && orcado === 0) {
-                        statusCor = "verde";
-                        statusBadge = "🟢 SEM ORDENS";
-                        alertaTexto = "Nenhuma Ordem de Compra emitida nesta disciplina até o momento.";
-                      } else if (orcado > 0 && percComprometido > 95 && avancoFisico < 85) {
-                        statusCor = "vermelho";
-                        statusBadge = "🔴 ESTOURO IMINENTE";
-                        alertaTexto = "Alerta Crítico: " + percComprometido + "% do orçamento emitido com apenas " + avancoFisico + "% executado.";
-                      } else if (orcado > 0 && percComprometido > avancoFisico + 8) {
-                        const desvio = percComprometido - avancoFisico;
-                        statusCor = "amarelo";
-                        statusBadge = "🟡 ATENÇÃO";
-                        alertaTexto = "Atenção: Comprometimento financeiro (" + percComprometido + "%) supera o avanço físico em +" + desvio + "%.";
-                      }
-
-                      return (
-                        <div
-                          key={catNome}
-                          className={"p-4 rounded-xl border flex flex-col justify-between transition " + (
-                            statusCor === "vermelho"
-                              ? "bg-rose-50/70 border-rose-300 ring-1 ring-rose-400"
-                              : statusCor === "amarelo"
-                              ? "bg-amber-50/70 border-amber-300"
-                              : "bg-slate-50/60 border-slate-200"
-                          )}
-                        >
-                          <div>
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <span className="text-[10px] uppercase font-bold text-slate-500 tracking-wider">
-                                  Disciplina {String(idx + 1).padStart(2, "0")}
-                                </span>
-                                <h3 className="text-xs font-black text-slate-900 leading-tight">
-                                  {catNome}
-                                </h3>
-                              </div>
-                              <span
-                                className={"px-2 py-0.5 rounded text-[10px] font-black shrink-0 " + (
-                                  statusCor === "vermelho"
-                                    ? "bg-rose-600 text-white animate-pulse"
-                                    : statusCor === "amarelo"
-                                    ? "bg-amber-500 text-slate-950 font-bold"
-                                    : "bg-emerald-600 text-white"
-                                )}
-                              >
-                                {statusBadge}
-                              </span>
-                            </div>
-
-                            <p className="text-[11px] text-slate-500 mt-1 line-clamp-1" title={itensTexto}>
-                              {itensTexto}
-                            </p>
-
-                            {/* Barras de Comparação Físico vs Financeiro */}
-                            <div className="mt-3.5 space-y-2">
-                              <div>
-                                <div className="flex justify-between text-[11px] mb-1">
-                                  <span className="text-slate-500">Avanço Físico Medido:</span>
-                                  <strong className="text-slate-800">{avancoFisico}%</strong>
-                                </div>
-                                <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
-                                  <div
-                                    className="bg-cyan-600 h-full rounded-full transition-all duration-500"
-                                    style={{ width: avancoFisico + "%" }}
-                                  />
-                                </div>
-                              </div>
-
-                              <div>
-                                <div className="flex justify-between text-[11px] mb-1">
-                                  <span className="text-slate-500">Comprometido em OCs:</span>
-                                  <strong
-                                    className={
-                                      statusCor === "vermelho"
-                                        ? "text-rose-700 font-black"
-                                        : statusCor === "amarelo"
-                                        ? "text-amber-700 font-black"
-                                        : "text-emerald-700 font-bold"
-                                    }
-                                  >
-                                    {percComprometido}%
-                                  </strong>
-                                </div>
-                                <div className="w-full bg-slate-200 h-2 rounded-full overflow-hidden">
-                                  <div
-                                    className={"h-full rounded-full transition-all duration-500 " + (
-                                      statusCor === "vermelho"
-                                        ? "bg-rose-600"
-                                        : statusCor === "amarelo"
-                                        ? "bg-amber-500"
-                                        : "bg-emerald-600"
-                                    )}
-                                    style={{ width: Math.min(percComprometido, 100) + "%" }}
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Valores em Moeda */}
-                          <div className="mt-4 pt-3 border-t border-slate-200 space-y-1">
-                            <div className="flex justify-between text-xs font-mono">
-                              <span className="text-slate-500">Orçado Aprovado:</span>
-                              <strong className="text-slate-800">{formatBRL(orcado)}</strong>
-                            </div>
-                            <div className="flex justify-between text-xs font-mono">
-                              <span className="text-slate-500">Realizado em OCs:</span>
-                              <strong className="text-cyan-800 font-extrabold">{formatBRL(realizado)}</strong>
-                            </div>
-                            <div className="flex justify-between text-xs font-mono">
-                              <span className="text-slate-500">Saldo Restante:</span>
-                              <strong className={saldoDisponivel >= 0 ? "text-emerald-700 font-bold" : "text-rose-700 font-black"}>
-                                {formatBRL(saldoDisponivel)}
-                              </strong>
-                            </div>
-
-                            <div className="pt-2 text-[10px] text-slate-500 border-t border-slate-200/80">
-                              {alertaTexto}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    });
-                  })()}
-                </div>
-              </div>
-
-              {/* ========================================================= */}
-              {/* AUDITORIA DE ATUALIZAÇÃO & DISCIPLINA DOS CANTEIROS        */}
-              {/* ========================================================= */}
-              <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 pb-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-lg">🚦</span>
-                      <h2 className="text-base font-bold text-slate-900">
-                        Auditoria de Atualização & Disciplina Operacional dos Canteiros
-                      </h2>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
-                        Tempo Real
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 mt-1">
-                      Acompanhamento ao vivo do preenchimento do Diário de Obra (RDO), confirmações de recebimento de materiais com NF e baixas de estoque por Engenheiros, Almoxarifes e Encarregados.
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setShowModalNovaObra(true)}
-                      className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
-                    >
-                      <span>+</span>
-                      <span>Cadastrar Nova Obra</span>
-                    </button>
-                    <div className="text-xs text-slate-500 font-medium bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 flex items-center gap-2 shrink-0">
-                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-                      Hoje: {new Date().toLocaleDateString("pt-BR")}
-                    </div>
-                  </div>
-                </div>
-
-                {obras.length === 0 ? (
-                  <div className="bg-slate-50 border border-dashed border-slate-300 rounded-xl p-8 text-center space-y-3">
-                    <div className="w-12 h-12 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center mx-auto text-xl">
-                      🏗️
-                    </div>
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">
-                        Nenhum empreendimento ou canteiro cadastrado
-                      </h3>
-                      <p className="text-xs text-slate-500 max-w-md mx-auto mt-1">
-                        Todos os empreendimentos de demonstração foram removidos. Cadastre os empreendimentos oficiais da JC Bauer para iniciar o controle operacional e suprimentos.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowModalNovaObra(true)}
-                      className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition inline-flex items-center gap-1.5 shadow-xs"
-                    >
-                      <span>+</span>
-                      <span>Cadastrar Primeiro Empreendimento</span>
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {obras
-                      .filter((ob) => obraFiltro === "ALL" || ob.id === obraFiltro)
-                      .map((ob) => {
-                        const dataHoje = new Date().toLocaleDateString("pt-BR");
-                        const diariosObraEspecifica = diariosObra.filter((d) => d.obraId === ob.id);
-                        const ultimoDiario = diariosObraEspecifica[0]; // mais recente
-                        const diarioHojePreenchido = diariosObraEspecifica.some((d) => d.data === dataHoje);
-
-                        // OCs pendentes de confirmação física na obra
-                        const ocsPendentesRecebimento = ordens.filter(
-                          (o) =>
-                            o.obraId === ob.id &&
-                            (o.status === "Emitida" ||
-                              o.status === "Aguardando Entrega")
-                        );
-
-                        // Itens em estoque na obra
-                        const itensEstoqueObra = estoque.filter((it) => it.obraId === ob.id);
-                        const itensAbaixoMinimo = itensEstoqueObra.filter((it) => it.saldoAtual <= it.estoqueMinimo);
-
-                        return (
-                          <div
-                            key={ob.id}
-                            className={`rounded-lg border p-4 transition flex flex-col justify-between ${
-                              diarioHojePreenchido
-                                ? "border-emerald-200 bg-emerald-50/40"
-                                : "border-amber-300 bg-amber-50/40"
-                            }`}
-                          >
-                            <div className="space-y-3">
-                              <div className="flex items-start justify-between gap-2">
-                                <div>
-                                  <h3 className="font-bold text-sm text-slate-900">
-                                    {ob.nome}
-                                  </h3>
-                                  <div className="text-xs text-slate-500 flex items-center gap-1 mt-0.5">
-                                    <span>👤 Eng. Responsável:</span>
-                                    <span className="font-medium text-slate-700">{ob.engenheiro || "A Definir"}</span>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1.5 shrink-0">
-                                  <span
-                                    className={`px-2 py-0.5 rounded-full text-[11px] font-bold shrink-0 ${
-                                      diarioHojePreenchido
-                                        ? "bg-emerald-600 text-white"
-                                        : "bg-amber-500 text-white animate-pulse"
-                                    }`}
-                                  >
-                                    {diarioHojePreenchido ? "🟢 Em Dia Hoje" : "🟡 Pendente Hoje"}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={() => setObraEmEdicao(ob)}
-                                    title="Editar dados deste empreendimento"
-                                    className="text-slate-400 hover:text-amber-600 text-xs p-1 transition rounded hover:bg-slate-100"
-                                  >
-                                    ✏️
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleExcluirObra(ob.id, ob.nome)}
-                                    title="Excluir este canteiro"
-                                    className="text-slate-400 hover:text-red-600 text-xs p-1 transition rounded hover:bg-slate-100"
-                                  >
-                                    ✕
-                                  </button>
-                                </div>
-                              </div>
-
-                              {/* Detalhes do Último Diário (RDO) */}
-                              <div className="bg-white/80 rounded-lg p-2.5 border border-slate-200/80 text-xs space-y-1.5">
-                                {ultimoDiario ? (
-                                  <>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-slate-500 font-medium">Último RDO:</span>
-                                      <span className="font-bold text-slate-800">
-                                        {ultimoDiario.data} às {ultimoDiario.hora}
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-slate-500">Registrado por:</span>
-                                      <span className="font-medium text-slate-800">
-                                        {ultimoDiario.responsavelNome} ({ultimoDiario.responsavelCargo})
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-slate-500">Efetivo de Campo:</span>
-                                      <span className="font-semibold text-emerald-800 text-xs">
-                                        {ultimoDiario.efetivoProprio + ultimoDiario.efetivoTerceirizado} trab. ({ultimoDiario.efetivoProprio} própr. / {ultimoDiario.efetivoTerceirizado} terc.)
-                                      </span>
-                                    </div>
-                                    <div className="flex items-center justify-between">
-                                      <span className="text-slate-500">Clima:</span>
-                                      <span className="font-medium text-slate-700">
-                                        ☀️ {ultimoDiario.clima}
-                                      </span>
-                                    </div>
-                                    <div className="pt-1 border-t border-slate-100">
-                                      <span className="text-[11px] text-slate-500 block">Frentes ativas:</span>
-                                      <span className="text-[11px] text-slate-700 font-medium line-clamp-2">
-                                        {ultimoDiario.frentesServico}
-                                      </span>
-                                    </div>
-                                  </>
-                                ) : (
-                                  <div className="text-slate-500 italic py-1 text-center">
-                                    Nenhum diário registrado ainda para este canteiro.
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Resumo Operacional de Materiais & Entregas */}
-                              <div className="grid grid-cols-2 gap-2 text-xs">
-                                <div className="bg-white/80 rounded p-2 border border-slate-200">
-                                  <span className="text-[10px] text-slate-500 block font-semibold">
-                                    Entregas a Conferir
-                                  </span>
-                                  <span
-                                    className={`text-sm font-bold ${
-                                      ocsPendentesRecebimento.length > 0
-                                        ? "text-amber-700"
-                                        : "text-emerald-700"
-                                    }`}
-                                  >
-                                    {ocsPendentesRecebimento.length}{" "}
-                                    {ocsPendentesRecebimento.length === 1 ? "carga" : "cargas"}
-                                  </span>
-                                </div>
-                                <div className="bg-white/80 rounded p-2 border border-slate-200">
-                                  <span className="text-[10px] text-slate-500 block font-semibold">
-                                    Itens Almoxarifado
-                                  </span>
-                                  <span className="text-sm font-bold text-slate-800">
-                                    {itensEstoqueObra.length} insumos
-                                    {itensAbaixoMinimo.length > 0 && (
-                                      <span className="text-[10px] text-red-600 block font-normal">
-                                        ({itensAbaixoMinimo.length} sob alerta mín.)
-                                      </span>
-                                    )}
-                                  </span>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="pt-3 mt-3 border-t border-slate-200/60 flex items-center justify-between gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setObraFiltro(ob.id);
-                                  setSubAbaEstoque("movimentacoes");
-                                  setActiveTab("Estoque");
-                                }}
-                                className="text-[11px] font-semibold text-emerald-800 hover:text-emerald-950 hover:underline"
-                              >
-                                Ver Almoxarifado ➔
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  dispararAviso(
-                                    `Lembrete operacional emitido via sistema para ${ob.engenheiro && ob.engenheiro !== "A Definir" ? ob.engenheiro : "o canteiro"} da obra ${ob.nome}!`
-                                  );
-                                }}
-                                className="px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold transition"
-                              >
-                                🔔 Notificar Canteiro
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      })}
-                  </div>
-                )}
-              </div>
-
-
-              {/* Banner de Alerta de Novos Pedidos vindos do Canteiro */}
-              {novosPedidosCanteiroCount > 0 && (
-                <div className="bg-amber-50 border border-amber-300 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3 shadow-xs">
-                  <div className="flex items-center gap-3">
-                    <span className="text-xl">🔔</span>
-                    <div>
-                      <div className="text-sm font-bold text-amber-950">
-                        Novos Pedidos da Obra Recebidos! (
-                        {novosPedidosCanteiroCount} aguardando atendimento do
-                        Setor de Compras)
-                      </div>
-                      <div className="text-xs text-amber-800 mt-0.5">
-                        Solicitações enviadas diretamente pelos Engenheiros,
-                        Almoxarifado e Encarregados nos canteiros. Clique em{" "}
-                        <strong>&ldquo;Abrir Cotação &rarr;&rdquo;</strong> para
-                        iniciar a tomada de preços.
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Tabela de Solicitações de Compra (Sempre acessível no Painel) */}
-              <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <h2 className="text-base font-bold text-slate-900">
-                        Solicitações de Compra das Obras (Canteiro &rarr;
-                        Suprimentos)
-                      </h2>
-                      {novosPedidosCanteiroCount > 0 && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-amber-100 border border-amber-300 text-amber-900 text-xs font-bold">
-                          🔔 {novosPedidosCanteiroCount} Novo(s)
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Acompanhe quem pediu, qual obra, urgência, lista de
-                      insumos e abra diretamente no Mapa de Cotações
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {solicitacoes.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={handleLimparTodasSolicitacoes}
-                        className="px-3 py-2 rounded-lg bg-red-50 hover:bg-red-100 border border-red-300 text-red-700 text-xs font-semibold transition flex items-center gap-1 shadow-xs"
-                        title="Limpar todas as solicitações de compra pendentes"
-                      >
-                        <span>🗑️</span>
-                        <span>Limpar Solicitações</span>
-                      </button>
-                    )}
-                    <button
-                      onClick={() => setShowNovaScModal(true)}
-                      className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition"
-                    >
-                      + Nova Solicitação
-                    </button>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm border-collapse text-left">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
-                        <th className="py-3 px-4">Código / Data</th>
-                        <th className="py-3 px-4">Quem Pediu / Obra</th>
-                        <th className="py-3 px-4">Lista de Insumos Solicitados</th>
-                        <th className="py-3 px-4 text-center">Urgência</th>
-                        <th className="py-3 px-4 text-right">Orçamento Ref.</th>
-                        <th className="py-3 px-4 text-center">Status</th>
-                        <th className="py-3 px-4 text-right">Ação</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {solicitacoesFiltradas.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="py-12 text-center">
-                            <div className="flex flex-col items-center justify-center text-slate-500">
-                              <span className="text-3xl mb-2">📋</span>
-                              <p className="font-semibold text-slate-700 text-sm">
-                                Nenhuma solicitação de compra cadastrada
-                              </p>
-                              <p className="text-xs text-slate-500 mt-1 max-w-sm">
-                                Clique em &quot;Nova Solicitação&quot; acima para registrar a primeira requisição de compras da construtora.
-                              </p>
-                            </div>
-                          </td>
-                        </tr>
-                      ) : (
-                        solicitacoesFiltradas.map((sc) => {
-                        const obra = obras.find((o) => o.id === sc.obraId);
-                        const orcamento = sc.itens.reduce(
-                          (acc, it) =>
-                            acc + it.quantidade * it.orcamentoUnitario,
-                          0
-                        );
-                        const urgencia = sc.urgencia || "Normal";
-
-                        return (
-                          <tr
-                            key={sc.id}
-                            className={`hover:bg-slate-50 transition-colors ${
-                              sc.novoAlertaAdmin ||
-                              sc.status === "Enviado / Aguardando Compras"
-                                ? "bg-amber-50/40"
-                                : ""
-                            }`}
-                          >
-                            <td className="py-3.5 px-4 whitespace-nowrap align-top">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-bold text-slate-900 tabular-nums">
-                                  {sc.codigo}
-                                </span>
-                                {(sc.novoAlertaAdmin ||
-                                  sc.status ===
-                                    "Enviado / Aguardando Compras") && (
-                                  <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[11px] font-bold">
-                                    NOVO
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
-                                {sc.horarioPedido || sc.dataAbertura}
-                              </div>
-                              {sc.dataNecessaria && (
-                                <div className="text-xs text-slate-600 font-medium mt-0.5">
-                                  Precisa p/: {sc.dataNecessaria}
-                                </div>
-                              )}
-                            </td>
-
-                            <td className="py-3.5 px-4 align-top">
-                              <div className="font-semibold text-sm text-slate-900">
-                                {sc.solicitante}
-                              </div>
-                              <div className="text-xs text-slate-600 flex items-center gap-1.5 mt-0.5">
-                                <span className="font-medium text-emerald-800">📍 {obra?.nome}</span>
-                                <span className="text-slate-300">•</span>
-                                <span className="text-slate-500">{sc.categoria}</span>
-                              </div>
-                            </td>
-
-                            <td className="py-3.5 px-4 align-top max-w-sm">
-                              <div className="space-y-1">
-                                {sc.itens.slice(0, 2).map((it) => (
-                                  <div
-                                    key={it.id}
-                                    className="text-xs text-slate-700 leading-snug truncate"
-                                    title={`${it.quantidade} ${it.unidade} — ${it.descricao}`}
-                                  >
-                                    <span className="font-semibold text-slate-900 tabular-nums">
-                                      • {it.quantidade} {it.unidade}
-                                    </span>{" "}
-                                    — {it.descricao}
-                                  </div>
-                                ))}
-                                {sc.itens.length > 2 && (
-                                  <div className="text-[11px] font-medium text-emerald-700">
-                                    + {sc.itens.length - 2} outro(s) insumo(s) na cotação
-                                  </div>
-                                )}
-                              </div>
-                            </td>
-
-                            <td className="py-3.5 px-4 text-center whitespace-nowrap align-top">
-                              <span
-                                className={`px-2.5 py-1 rounded-md text-xs font-bold ${
-                                  urgencia === "Crítica - Obra Parada"
-                                    ? "bg-red-100 text-red-900 border border-red-300"
-                                    : urgencia === "Alta"
-                                    ? "bg-amber-100 text-amber-900 border border-amber-300"
-                                    : "bg-slate-100 text-slate-700 border border-slate-200"
-                                }`}
-                              >
-                                {urgencia}
-                              </span>
-                            </td>
-
-                            <td className="py-3.5 px-4 text-right font-semibold text-slate-900 whitespace-nowrap tabular-nums align-top">
-                              <div>{formatBRL(orcamento)}</div>
-                              <div className="text-xs text-slate-500 font-normal">
-                                {sc.propostas.length} cotações
-                              </div>
-                            </td>
-
-                            <td className="py-3.5 px-4 text-center whitespace-nowrap align-top">
-                              <span
-                                className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-block ${
-                                  sc.status === "Aprovada"
-                                    ? "bg-emerald-100 text-emerald-900 border border-emerald-300 font-bold"
-                                    : sc.status === "Não Aprovada / Recusada"
-                                    ? "bg-red-100 text-red-900 border border-red-300 font-bold"
-                                    : sc.status === "Entregue na Obra"
-                                    ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
-                                    : sc.status === "Comprada"
-                                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                                    : sc.status === "Em Cotação"
-                                    ? "bg-blue-50 text-blue-800 border border-blue-200"
-                                    : "bg-amber-100 text-amber-900 border border-amber-300"
-                                }`}
-                              >
-                                {sc.status === "Aprovada"
-                                  ? "🟢 Aprovada"
-                                  : sc.status === "Não Aprovada / Recusada"
-                                  ? "🔴 Não Aprovada / Recusada"
-                                  : sc.status === "Enviado / Aguardando Compras"
-                                  ? "🟡 Aguardando Compras"
-                                  : sc.status === "Em Cotação"
-                                  ? "🔵 Em Cotação"
-                                  : sc.status === "Comprada"
-                                  ? "📦 Comprada"
-                                  : "✅ Entregue na Obra"}
-                              </span>
-                              {sc.dataPrevistaEntrega && (
-                                <div className="text-[11px] font-bold text-emerald-800 mt-1 flex items-center justify-center gap-1">
-                                  <span>📅</span> Chegada: {formatarDataBrasileira(sc.dataPrevistaEntrega)}
-                                </div>
-                              )}
-                              {sc.motivoRecusa && sc.status === "Não Aprovada / Recusada" && (
-                                <div className="text-[10px] text-red-700 font-medium mt-0.5 max-w-[150px] truncate mx-auto" title={sc.motivoRecusa}>
-                                  Motivo: {sc.motivoRecusa}
-                                </div>
-                              )}
-                              {sc.notaFiscalRecebida && (
-                                <div className="text-xs text-emerald-800 font-semibold mt-1">
-                                  NF: {sc.notaFiscalRecebida}
-                                </div>
-                              )}
-                            </td>
-
-                            <td className="py-3.5 px-4 text-right whitespace-nowrap align-top">
-                              <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={() => setStatusEntregaModalSc(sc)}
-                                  className="px-2.5 py-1.5 rounded-md bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 text-indigo-900 text-xs font-bold flex items-center gap-1 transition shadow-xs"
-                                  title="Definir data prevista de entrega e aprovação para o almoxarifado"
-                                >
-                                  <span>📅</span>
-                                  <span>Entrega</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setScMensagensModal(sc)}
-                                  className="px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
-                                  title="Linha do tempo e mensagens entre Canteiro e Compras"
-                                >
-                                  <span>💬</span>
-                                  <span>Mensagens</span>
-                                  {sc.mensagens && sc.mensagens.length > 0 && (
-                                    <span className="px-1.5 py-0.2 bg-blue-600 text-white rounded-full text-[10px] font-bold">
-                                      {sc.mensagens.length}
-                                    </span>
-                                  )}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setScEmEdicao(sc)}
-                                  className="px-2.5 py-1.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold flex items-center gap-1 transition shadow-xs"
-                                  title="Editar solicitação de compra"
-                                >
-                                  <span>✏️</span> Editar
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleExcluirSc(sc.id, sc.codigo)}
-                                  className="px-2 py-1.5 rounded-md bg-red-50 hover:bg-red-100 border border-red-300 text-red-700 text-xs font-semibold flex items-center gap-1 transition"
-                                  title="Excluir solicitação de compra definitivamente"
-                                >
-                                  <span>🗑️</span> Excluir
-                                </button>
-                                <button
-                                  onClick={() => {
-                                    setSolicitacoes((prev) =>
-                                      prev.map((item) =>
-                                        item.id === sc.id
-                                          ? {
-                                              ...item,
-                                              novoAlertaAdmin: false,
-                                              status:
-                                                item.status ===
-                                                "Enviado / Aguardando Compras"
-                                                  ? "Em Cotação"
-                                                  : item.status,
-                                            }
-                                          : item
-                                      )
-                                    );
-                                    setSelectedScId(sc.id);
-                                    setActiveTab("Cotacoes");
-                                  }}
-                                  className="px-3 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition"
-                                >
-                                  Abrir Cotação &rarr;
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      }))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+            <CentralObrasVisualView
+              obras={obras}
+              obraFiltro={obraFiltro}
+              setObraFiltro={setObraFiltro}
+              solicitacoes={solicitacoes}
+              ordens={ordens}
+              estoque={estoque}
+              processosCotacoes={processosCotacoes}
+              kpisPainel={kpisPainel}
+              categoriasConstrucao={CATEGORIAS_CONSTRUCAO}
+              onAtualizarFotoObra={handleAtualizarFotoObra}
+              onAbrirNovaObra={() => setShowModalNovaObra(true)}
+              onAbrirNovaSc={() => setShowNovaScModal(true)}
+              onAbrirPilotoAutomatico={() => setShowModalPilotoAutomatico(true)}
+              onAbrirOnePager={() => setShowModalOnePager(true)}
+              onNavegarAba={(tab) => setActiveTab(tab)}
+              onVisualizarOrdem={(oc) => setOrdemVisualizarModal(oc)}
+            />
           )}
 
           {/* ============================================================= */}
@@ -15928,1199 +15442,80 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
           {/* ABA DEDICADA: QUADRO DE CONCRETEIRAS (USINADO & BOMBA)         */}
           {/* ============================================================= */}
           {activeTab === "Concreteiras" && (
-                <div className="space-y-6">
-                  {/* Barra Superior de Gestão da Cotação de Concreto */}
-                  <div className="bg-slate-900 border border-slate-800 text-white rounded-xl p-4 shadow-md flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex flex-wrap items-center gap-4 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-emerald-400 text-xl">🏗️</span>
-                        <div>
-                          <div className="text-sm font-bold text-white flex items-center gap-2">
-                            <span>Quadro de Equalização de Concreteiras</span>
-                            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                              Usinado & Bomba
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            Cálculo de volume real, seleção de slump/traço e bombeamento integrado — 100% editável na tabela
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={handleAdicionarSlumpConcreto}
-                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition"
-                        title="Adicionar uma nova opção de traço/slump de concreto"
-                      >
-                        <span>➕</span> Novo Traço / Slump
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleAdicionarConcreteira}
-                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition"
-                        title="Adicionar uma nova concreteira para cotação lado a lado"
-                      >
-                        <span>🏢</span> + Concreteira
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSalvarCotacaoConcreto}
-                        className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
-                        title="Salvar alterações no banco de dados e nuvem"
-                      >
-                        <span>💾</span> Salvar Cotação
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleLimparCotacaoConcreto}
-                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-rose-950/40 text-rose-300 border border-slate-700 text-xs font-semibold flex items-center gap-1.5 transition"
-                        title="Redefinir volumes e valores para o padrão inicial"
-                      >
-                        <span>↺</span> Redefinir Padrão
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Metadados da Concretagem: Obra, Peça/Elemento, Volume Concreto, Volume Bomba */}
-                  <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs">
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Empreendimento / Obra:
-                        </label>
-                        <div className="space-y-1">
-                          <input
-                            type="text"
-                            value={concretoObraNomeCustom}
-                            onChange={(e) => {
-                              setConcretoObraNomeCustom(e.target.value);
-                              const achada = obras.find(o => o.nome.toLowerCase() === e.target.value.toLowerCase());
-                              if (achada) setConcretoObraId(achada.id);
-                            }}
-                            placeholder="Digite o nome da Obra..."
-                            className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-slate-900"
-                          />
-                          {obras.length > 0 && (
-                            <select
-                              value={concretoObraId}
-                              onChange={(e) => {
-                                setConcretoObraId(e.target.value);
-                                const oSel = obras.find((o) => o.id === e.target.value);
-                                if (oSel) setConcretoObraNomeCustom(oSel.nome);
-                              }}
-                              className="w-full bg-slate-100 border border-slate-200 rounded px-2 py-1 text-[11px] text-slate-600 focus:outline-none"
-                            >
-                              <option value="">(Ou selecione obra cadastrada...)</option>
-                              {obras.map((o) => (
-                                <option key={o.id} value={o.id}>
-                                  {o.nome}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </div>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Peça / Elemento Concretado:
-                        </label>
-                        <input
-                          type="text"
-                          value={concretoElemento}
-                          onChange={(e) => setConcretoElemento(e.target.value)}
-                          placeholder="Ex: Laje 3º Pavimento, Pilares..."
-                          className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-slate-900"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Volume Concreto (m³):
-                        </label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={concretoVolumeM3 === 0 ? "" : concretoVolumeM3}
-                          onChange={(e) => setConcretoVolumeM3(parseFloat(e.target.value) || 0)}
-                          placeholder="0"
-                          className="w-full bg-emerald-50 border-2 border-emerald-300 rounded-lg px-3 py-2 text-xs font-black text-emerald-950 focus:outline-none focus:border-emerald-600 text-right"
-                          title="Também editável diretamente na tabela abaixo"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-slate-700 mb-1">
-                          Volume Bomba (m³):
-                        </label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={concretoVolumeBombaM3 === 0 ? "" : concretoVolumeBombaM3}
-                          onChange={(e) => setConcretoVolumeBombaM3(parseFloat(e.target.value) || 0)}
-                          placeholder="0"
-                          className="w-full bg-amber-50 border-2 border-amber-300 rounded-lg px-3 py-2 text-xs font-black text-slate-900 focus:outline-none focus:border-amber-600 text-right"
-                          title="Também editável diretamente na tabela abaixo"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between flex-wrap gap-2">
-                      <label className="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-slate-700">
-                        <input
-                          type="checkbox"
-                          checked={concretoIncluirBombaNoTotal}
-                          onChange={(e) => setConcretoIncluirBombaNoTotal(e.target.checked)}
-                          className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
-                        />
-                        <span>Incluir Serviço de Bomba no Valor Total e no Preço Un./m³</span>
-                      </label>
-                      <span className="text-[11px] text-slate-500 font-medium">
-                        💡 Dica: Todos os campos, nomes, volumes (QUANT) e valores são editáveis diretamente dentro das células da tabela.
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Resumo e Indicadores do Melhor Fornecedor */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                    <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 shadow-xs">
-                      <div className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide flex items-center justify-between">
-                        <span>🏆 Melhor Cotação (Vencedor)</span>
-                        <span className="px-1.5 py-0.5 rounded bg-emerald-200/80 text-emerald-900 text-[10px]">
-                          1º Lugar
-                        </span>
-                      </div>
-                      <div className="text-lg font-black text-emerald-950 mt-1">
-                        {resumoConcreteiras.vencedor?.nome || "A Definir"}
-                      </div>
-                      <div className="text-xs text-emerald-700 font-semibold mt-0.5">
-                        Total: {formatBRL(resumoConcreteiras.vencedor?.valorTotal || 0)}
-                      </div>
-                    </div>
-
-                    <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 shadow-xs">
-                      <div className="text-[11px] font-bold text-sky-800 uppercase tracking-wide">
-                        💡 Saving em Relação ao Maior
-                      </div>
-                      <div className="text-lg font-black text-sky-950 mt-1">
-                        {formatBRL(resumoConcreteiras.saving)}
-                      </div>
-                      <div className="text-xs text-sky-700 font-semibold mt-0.5">
-                        Economia direta na concretagem
-                      </div>
-                    </div>
-
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 shadow-xs">
-                      <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">
-                        📏 Traço Selecionado
-                      </div>
-                      <div className="text-sm font-bold text-slate-900 mt-1 truncate" title={resumoConcreteiras.slumpEscolhido?.descricao}>
-                        {resumoConcreteiras.slumpEscolhido?.descricao || "Nenhum selecionado"}
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        Volume: <strong>{concretoVolumeM3} m³</strong>
-                      </div>
-                    </div>
-
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 shadow-xs">
-                      <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">
-                        🚚 Concreteiras Equalizadas
-                      </div>
-                      <div className="text-lg font-black text-slate-900 mt-1">
-                        {concreteiras.length} Fornecedores
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        Bomba programada: {concretoVolumeBombaM3} m³
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* TABELA COMPARATIVA DE CONCRETEIRAS (ESTRUTURA EXATA DA PLANILHA EXCEL - 100% EDITÁVEL) */}
-                  <div className="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs text-left border-collapse min-w-[900px]">
-                        <thead>
-                          {/* LINHA 1 DE CABEÇALHO */}
-                          <tr className="bg-slate-900 text-white border-b border-slate-800 font-bold">
-                            <th
-                              rowSpan={2}
-                              className="py-3 px-3 text-center border-r-2 border-slate-700 bg-slate-800 align-middle w-52"
-                            >
-                              <div className="text-[10px] uppercase text-emerald-400 font-extrabold tracking-wider mb-1">
-                                OBRA:
-                              </div>
-                              <input
-                                type="text"
-                                value={concretoObraNomeCustom}
-                                onChange={(e) => {
-                                  setConcretoObraNomeCustom(e.target.value);
-                                  const enc = obras.find(o => o.nome.toLowerCase() === e.target.value.toLowerCase());
-                                  if (enc) setConcretoObraId(enc.id);
-                                }}
-                                placeholder="Nome da Obra..."
-                                className="w-full bg-slate-900/90 border border-slate-600 hover:border-slate-400 focus:border-emerald-400 text-white font-black text-center text-sm rounded px-2 py-1 outline-none transition uppercase"
-                                title="Editar nome da Obra diretamente aqui"
-                              />
-                            </th>
-                            <th
-                              colSpan={2}
-                              className="py-2 px-3 text-center border-r-2 border-slate-700 bg-slate-800 uppercase tracking-wider text-[11px] w-32"
-                            >
-                              ESPECIFICAÇÕES
-                            </th>
-                            {concreteiras.map((c) => (
-                              <th
-                                key={c.id}
-                                className="py-2.5 px-3 text-center border-r border-slate-700 bg-slate-900 font-extrabold text-sm"
-                              >
-                                <div className="flex items-center justify-between gap-1">
-                                  <input
-                                    type="text"
-                                    value={c.nome}
-                                    onChange={(e) => handleAtualizarNomeConcreteira(c.id, e.target.value)}
-                                    placeholder="Concreteira"
-                                    className="bg-slate-800/90 border border-slate-700 hover:border-slate-500 focus:border-emerald-400 focus:bg-slate-950 text-white font-black text-center text-sm w-full outline-none uppercase py-1 px-1.5 rounded transition shadow-inner"
-                                    title="Editar nome da concreteira/fornecedor"
-                                  />
-                                  {concreteiras.length > 2 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoverConcreteira(c.id)}
-                                      className="text-slate-400 hover:text-rose-400 text-xs px-1 font-bold"
-                                      title="Remover esta concreteira"
-                                    >
-                                      ✕
-                                    </button>
-                                  )}
-                                </div>
-                                <div className="flex items-center justify-center gap-1 mt-1 text-[11px] font-normal text-slate-300">
-                                  <span className="text-slate-400 text-[10px]">Nome:</span>
-                                  <input
-                                    type="text"
-                                    value={c.contatoNome}
-                                    onChange={(e) => handleAtualizarContatoConcreteira(c.id, e.target.value)}
-                                    placeholder="Contato..."
-                                    className="bg-slate-800/80 border border-slate-700 hover:border-slate-500 focus:border-emerald-400 text-slate-200 text-xs text-center w-28 outline-none py-0.5 px-1.5 rounded transition"
-                                    title="Editar nome do contato/vendedor"
-                                  />
-                                </div>
-                              </th>
-                            ))}
-                          </tr>
-
-                          {/* LINHA 2 DE CABEÇALHO */}
-                          <tr className="bg-slate-100 text-slate-700 border-b-2 border-slate-300 font-black text-[11px]">
-                            <th className="py-2 px-2 text-center border-r border-slate-300 w-20">
-                              QUANT:
-                            </th>
-                            <th className="py-2 px-2 text-center border-r-2 border-slate-400 w-14">
-                              UND:
-                            </th>
-                            {concreteiras.map((c) => (
-                              <th
-                                key={`sub-${c.id}`}
-                                className="py-2 px-2 text-center border-r border-slate-300 bg-emerald-50 text-emerald-950 font-black tracking-wide"
-                              >
-                                VALOR UN / M:
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-
-                        <tbody className="divide-y divide-slate-200">
-                          {/* LINHAS DE SLUMPS DE CONCRETO */}
-                          {concretoSlumps.map((slump) => {
-                            const isAtivo = slump.id === concretoSlumpSelecionadoId;
-                            return (
-                              <tr
-                                key={slump.id}
-                                className={`transition-colors ${
-                                  isAtivo
-                                    ? "bg-emerald-50/70 font-semibold text-slate-900"
-                                    : "bg-white hover:bg-slate-50/60 text-slate-700"
-                                }`}
-                              >
-                                {/* Descrição do Traço */}
-                                <td className="py-2 px-3 border-r-2 border-slate-300">
-                                  <div className="flex items-center gap-2">
-                                    <input
-                                      type="radio"
-                                      name="slump_ativo"
-                                      checked={isAtivo}
-                                      onChange={() => setConcretoSlumpSelecionadoId(slump.id)}
-                                      className="text-emerald-600 focus:ring-emerald-500 cursor-pointer h-4 w-4 shrink-0"
-                                      title="Marcar este slump como o traço a ser executado"
-                                    />
-                                    <input
-                                      type="text"
-                                      value={slump.descricao}
-                                      onChange={(e) => handleAtualizarDescricaoSlump(slump.id, e.target.value)}
-                                      placeholder="Ex: Concreto 14+-20 40mpa"
-                                      className="bg-slate-50/90 border border-slate-200 hover:border-slate-400 focus:border-slate-900 focus:bg-white text-xs font-bold text-slate-900 w-full outline-none px-2 py-1 rounded transition"
-                                      title="Editar descrição do traço de concreto"
-                                    />
-                                    {isAtivo && (
-                                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 shrink-0 border border-emerald-200">
-                                        Ativo
-                                      </span>
-                                    )}
-                                    {concretoSlumps.length > 1 && (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleRemoverSlumpConcreto(slump.id)}
-                                        className="text-slate-300 hover:text-rose-500 text-xs px-1 font-bold"
-                                        title="Remover este traço"
-                                      >
-                                        ✕
-                                      </button>
-                                    )}
-                                  </div>
-                                </td>
-
-                                {/* QUANTIDADE (METROS CÚBICOS) - TOTALMENTE EDITÁVEL NA CÉLULA */}
-                                <td className="py-2 px-2 text-center border-r border-slate-300">
-                                  <input
-                                    type="number"
-                                    step="0.5"
-                                    min="0"
-                                    value={isAtivo ? (concretoVolumeM3 === 0 ? "" : concretoVolumeM3) : ""}
-                                    placeholder={isAtivo ? "0" : "—"}
-                                    onChange={(e) => {
-                                      const val = parseFloat(e.target.value) || 0;
-                                      setConcretoSlumpSelecionadoId(slump.id);
-                                      setConcretoVolumeM3(val);
-                                    }}
-                                    onFocus={() => {
-                                      if (!isAtivo) {
-                                        setConcretoSlumpSelecionadoId(slump.id);
-                                      }
-                                    }}
-                                    className={`w-18 text-center font-black text-xs py-1 px-1 rounded-md border-2 outline-none transition ${
-                                      isAtivo
-                                        ? "bg-emerald-50 border-emerald-400 text-emerald-950 ring-1 ring-emerald-300"
-                                        : "bg-slate-50 border-slate-200 text-slate-400 hover:border-slate-400 focus:border-slate-900"
-                                    }`}
-                                    title={isAtivo ? "Volume em m³ para este traço (editável)" : "Clique ou digite para ativar este traço e definir seu volume"}
-                                  />
-                                </td>
-
-                                {/* UNIDADE */}
-                                <td className="py-2 px-1 text-center border-r-2 border-slate-400">
-                                  <input
-                                    type="text"
-                                    value={slump.unidade || "m³"}
-                                    onChange={(e) => handleAtualizarUndSlump(slump.id, e.target.value)}
-                                    className="w-10 text-center font-bold text-xs bg-transparent border-b border-transparent hover:border-slate-300 focus:border-slate-900 outline-none text-slate-700 py-0.5"
-                                    title="Editar unidade de medida"
-                                  />
-                                </td>
-
-                                {/* PREÇOS UNITÁRIOS POR CONCRETEIRA */}
-                                {concreteiras.map((c) => {
-                                  const preco = c.precosSlumps[slump.id] || 0;
-                                  return (
-                                    <td
-                                      key={`${slump.id}-${c.id}`}
-                                      className="py-2 px-3 text-right border-r border-slate-300"
-                                    >
-                                      <div className="flex items-center justify-end gap-1">
-                                        <span className="text-[10px] text-slate-400 font-bold">R$</span>
-                                        <input
-                                          type="number"
-                                          step="0.01"
-                                          min="0"
-                                          value={preco === 0 ? "" : preco}
-                                          onChange={(e) =>
-                                            handleAtualizarPrecoSlump(
-                                              c.id,
-                                              slump.id,
-                                              parseFloat(e.target.value) || 0
-                                            )
-                                          }
-                                          placeholder="0,00"
-                                          className="w-24 text-right font-bold text-xs bg-slate-50 border border-slate-200 hover:border-slate-400 focus:border-slate-900 focus:bg-white rounded px-2 py-1 outline-none text-slate-900 transition"
-                                          title="Editar preço do concreto desta empresa"
-                                        />
-                                      </div>
-                                    </td>
-                                  );
-                                })}
-                              </tr>
-                            );
-                          })}
-
-                          {/* LINHA DE BOMBA */}
-                          <tr className="bg-amber-50/40 text-slate-900 font-medium border-t border-slate-300">
-                            {/* Nome e descrição da Bomba */}
-                            <td className="py-2 px-3 border-r-2 border-slate-300">
-                              <div className="flex items-center gap-2">
-                                <span className="text-amber-600 font-bold">🚚</span>
-                                <input
-                                  type="text"
-                                  value={concretoNomeBomba}
-                                  onChange={(e) => setConcretoNomeBomba(e.target.value)}
-                                  placeholder="Bomba"
-                                  className="bg-slate-50 border border-slate-200 hover:border-slate-400 focus:border-slate-900 rounded px-2 py-1 text-xs font-bold text-slate-900 outline-none w-24"
-                                  title="Editar nome do serviço de bomba"
-                                />
-                                <input
-                                  type="text"
-                                  value={concretoDescricaoBomba}
-                                  onChange={(e) => setConcretoDescricaoBomba(e.target.value)}
-                                  placeholder="(Serviço de Bombeamento)"
-                                  className="bg-transparent border-b border-transparent hover:border-slate-300 focus:border-slate-900 text-[11px] text-slate-500 outline-none flex-1 py-0.5"
-                                  title="Editar subtítulo da bomba"
-                                />
-                              </div>
-                            </td>
-
-                            {/* QUANTIDADE DA BOMBA - TOTALMENTE EDITÁVEL NA CÉLULA */}
-                            <td className="py-2 px-2 text-center border-r border-slate-300">
-                              <input
-                                type="number"
-                                step="0.5"
-                                min="0"
-                                value={concretoVolumeBombaM3 === 0 ? "" : concretoVolumeBombaM3}
-                                onChange={(e) => setConcretoVolumeBombaM3(parseFloat(e.target.value) || 0)}
-                                placeholder="0"
-                                className="w-18 text-center font-black text-xs py-1 px-1 rounded-md bg-amber-50 border-2 border-amber-300 text-slate-900 ring-1 ring-amber-200 outline-none focus:border-slate-900"
-                                title="Volume bombeado em m³ (editável)"
-                              />
-                            </td>
-
-                            {/* UNIDADE DA BOMBA */}
-                            <td className="py-2 px-1 text-center border-r-2 border-slate-400">
-                              <input
-                                type="text"
-                                value={concretoUndBomba}
-                                onChange={(e) => setConcretoUndBomba(e.target.value)}
-                                className="w-10 text-center font-bold text-xs bg-transparent border-b border-transparent hover:border-slate-300 focus:border-slate-900 outline-none text-slate-700 py-0.5"
-                                title="Editar unidade da bomba"
-                              />
-                            </td>
-
-                            {/* PREÇOS DA BOMBA POR CONCRETEIRA */}
-                            {concreteiras.map((c) => (
-                              <td
-                                key={`bomba-${c.id}`}
-                                className="py-2 px-3 text-right border-r border-slate-300 bg-amber-50/20"
-                              >
-                                <div className="flex items-center justify-end gap-1">
-                                  <span className="text-[10px] text-slate-400 font-bold">R$</span>
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    value={c.precoBomba === 0 ? "" : c.precoBomba}
-                                    onChange={(e) =>
-                                      handleAtualizarPrecoBomba(
-                                        c.id,
-                                        parseFloat(e.target.value) || 0
-                                      )
-                                    }
-                                    placeholder="0,00"
-                                    className="w-24 text-right font-bold text-xs bg-slate-50 border border-slate-200 hover:border-slate-400 focus:border-slate-900 focus:bg-white rounded px-2 py-1 outline-none text-slate-900 transition"
-                                    title="Editar preço da bomba desta empresa"
-                                  />
-                                </div>
-                              </td>
-                            ))}
-                          </tr>
-
-                          {/* LINHA AZUL: VALOR UN / M: (CONCRETO ESCOLHIDO + BOMBA) */}
-                          <tr className="bg-sky-200/90 border-t-2 border-b-2 border-sky-600 font-black text-sky-950">
-                            <td colSpan={3} className="py-2.5 px-3 border-r-2 border-slate-900 text-right uppercase tracking-wider text-[11px]">
-                              VALOR UN / M: (
-                              {resumoConcreteiras.slumpEscolhido?.descricao || "Concreto"} + {concretoNomeBomba || "Bomba"}):
-                            </td>
-                            {resumoConcreteiras.calculados.map((c) => {
-                              const isMelhorUnit =
-                                resumoConcreteiras.vencedor?.id === c.id;
-                              return (
-                                <td
-                                  key={c.id}
-                                  className={`py-2.5 px-3 text-right border-r border-slate-800 text-sm ${
-                                    isMelhorUnit ? "bg-emerald-200 text-emerald-950 font-black" : ""
-                                  }`}
-                                >
-                                  <div className="flex items-center justify-end gap-1">
-                                    {isMelhorUnit && <span>🏆</span>}
-                                    <span>{formatBRL(c.somaUnitariaM3)}</span>
-                                  </div>
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        </tbody>
-
-                        {/* RODAPÉ: VALOR TOTAL FINAL */}
-                        <tfoot>
-                          <tr className="bg-slate-900 text-white font-black">
-                            <td
-                              colSpan={3}
-                              className="py-3 px-3 text-right border-r-2 border-slate-700 uppercase tracking-wider text-xs"
-                            >
-                              VALOR TOTAL: ({concretoVolumeM3} m³)
-                            </td>
-                            {resumoConcreteiras.calculados.map((c) => {
-                              const isVencedor = resumoConcreteiras.vencedor?.id === c.id;
-                              return (
-                                <td
-                                  key={c.id}
-                                  className={`py-3 px-3 text-right border-r border-slate-800 ${
-                                    isVencedor ? "bg-emerald-900/90 text-emerald-300 ring-2 ring-emerald-400 inset-0" : ""
-                                  }`}
-                                >
-                                  <div className="text-base font-black tabular-nums">
-                                    {formatBRL(c.valorTotal)}
-                                  </div>
-                                  <div className="text-[10px] text-slate-400 font-normal mt-0.5">
-                                    Mat: {formatBRL(c.subtotalConcreto)} + Bomba: {formatBRL(c.subtotalBomba)}
-                                  </div>
-                                </td>
-                              );
-                            })}
-                          </tr>
-
-                          {/* Linha de Ações: Botão Emitir OC para cada Concreteira */}
-                          <tr className="bg-slate-100">
-                            <td colSpan={3} className="py-2.5 px-3 border-r-2 border-slate-300 text-slate-600 text-right text-[11px] font-semibold">
-                              Ações Comerciais:
-                            </td>
-                            {resumoConcreteiras.calculados.map((c) => {
-                              const isVencedor = resumoConcreteiras.vencedor?.id === c.id;
-                              return (
-                                <td key={c.id} className="py-2.5 px-3 border-r border-slate-300 text-center">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleEmitirOrdemConcreteira(c.id)}
-                                    className={`w-full py-1.5 px-2.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1 shadow-2xs ${
-                                      isVencedor
-                                        ? "bg-emerald-700 hover:bg-emerald-800 text-white"
-                                        : "bg-slate-800 hover:bg-slate-700 text-slate-200"
-                                    }`}
-                                  >
-                                    <span>📄</span> Emitir OC
-                                  </button>
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              )}
+            <QuadroConcreteirasView
+              obras={obras}
+              concretoObraId={concretoObraId}
+              setConcretoObraId={setConcretoObraId}
+              concretoObraNomeCustom={concretoObraNomeCustom}
+              setConcretoObraNomeCustom={setConcretoObraNomeCustom}
+              concretoElemento={concretoElemento}
+              setConcretoElemento={setConcretoElemento}
+              concretoVolumeM3={concretoVolumeM3}
+              setConcretoVolumeM3={setConcretoVolumeM3}
+              concretoVolumeBombaM3={concretoVolumeBombaM3}
+              setConcretoVolumeBombaM3={setConcretoVolumeBombaM3}
+              concretoIncluirBombaNoTotal={concretoIncluirBombaNoTotal}
+              setConcretoIncluirBombaNoTotal={setConcretoIncluirBombaNoTotal}
+              concretoSlumpSelecionadoId={concretoSlumpSelecionadoId}
+              setConcretoSlumpSelecionadoId={setConcretoSlumpSelecionadoId}
+              concretoSlumps={concretoSlumps}
+              concreteiras={concreteiras}
+              concretoNomeBomba={concretoNomeBomba}
+              setConcretoNomeBomba={setConcretoNomeBomba}
+              concretoDescricaoBomba={concretoDescricaoBomba}
+              setConcretoDescricaoBomba={setConcretoDescricaoBomba}
+              concretoUndBomba={concretoUndBomba}
+              setConcretoUndBomba={setConcretoUndBomba}
+              resumoConcreteiras={resumoConcreteiras}
+              handleAdicionarSlumpConcreto={handleAdicionarSlumpConcreto}
+              handleAdicionarConcreteira={handleAdicionarConcreteira}
+              handleSalvarCotacaoConcreto={handleSalvarCotacaoConcreto}
+              handleLimparCotacaoConcreto={handleLimparCotacaoConcreto}
+              handleAtualizarNomeConcreteira={handleAtualizarNomeConcreteira}
+              handleRemoverConcreteira={handleRemoverConcreteira}
+              handleAtualizarContatoConcreteira={handleAtualizarContatoConcreteira}
+              handleAtualizarDescricaoSlump={handleAtualizarDescricaoSlump}
+              handleRemoverSlumpConcreto={handleRemoverSlumpConcreto}
+              handleAtualizarUndSlump={handleAtualizarUndSlump}
+              handleAtualizarPrecoSlump={handleAtualizarPrecoSlump}
+              handleAtualizarPrecoBomba={handleAtualizarPrecoBomba}
+              handleEmitirOrdemConcreteira={handleEmitirOrdemConcreteira}
+            />
+          )}
 
 
           {/* ============================================================= */}
           {/* ABA DEDICADA: CENTRAL DE COMPRAS COLETIVAS (MULTIOBRA)         */}
           {/* ============================================================= */}
           {activeTab === "ComprasColetivas" && (
-                <div className="space-y-6">
-                  {/* Barra Superior Executiva de Compras Coletivas */}
-                  <div className="bg-slate-900 border border-slate-800 text-white rounded-xl p-4 shadow-md flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex flex-wrap items-center gap-4 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-amber-400 text-2xl">📦</span>
-                        <div>
-                          <div className="text-sm font-bold text-white flex items-center gap-2">
-                            <span>Central de Compras Coletivas & Sourcing Corporativo</span>
-                            <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                              Ganho de Escala Multiobra
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            Unifique requisições de múltiplos canteiros para negociar preço de indústria/atacado e desmembrar OCs em 1 clique
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        type="button"
-                        onClick={handlePuxarDemandasDeSCsAbertas}
-                        className="px-3 py-1.5 rounded-lg bg-sky-900/60 hover:bg-sky-800/80 border border-sky-700/80 text-sky-200 text-xs font-semibold flex items-center gap-1.5 transition"
-                        title="Varrer requisições de compras abertas nos canteiros e puxar insumos comuns para este lote"
-                      >
-                        <span>⚡</span> Puxar Demandas de SCs
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleAdicionarItemColetivo}
-                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition"
-                        title="Adicionar mais um insumo ao lote corporativo"
-                      >
-                        <span>➕</span> Novo Insumo
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleAdicionarFornecedorColetivo}
-                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition"
-                        title="Adicionar fornecedor atacadista ou indústria para cotação lado a lado"
-                      >
-                        <span>🏭</span> + Atacadista
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSalvarLoteColetivo}
-                        className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition"
-                        title="Salvar alterações no banco de dados e nuvem"
-                      >
-                        <span>💾</span> Salvar Lote
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDesmembrarEEmitirOCs}
-                        className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black flex items-center gap-1.5 shadow-md transition"
-                        title="Desmembrar o lote e emitir automaticamente as Ordens de Compra oficiais para cada obra participante"
-                      >
-                        <span>🚀</span> Desmembrar e Emitir OCs por Obra
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Informações do Lote Corporativo e KPIs de Escala */}
-                  <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-4">
-                      <div className="flex-1 min-w-[280px]">
-                        <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                          Título do Lote de Negociação Corporativa:
-                        </label>
-                        <input
-                          type="text"
-                          value={loteColetivoTitulo}
-                          onChange={(e) => setLoteColetivoTitulo(e.target.value)}
-                          placeholder="Ex: Lote Corporativo de Aço e Cimento..."
-                          className="w-full bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-slate-900"
-                        />
-                      </div>
-
-                      {/* Seletor rápido para incluir mais uma obra existente no lote */}
-                      <div className="flex items-center gap-2">
-                        {obras.length > 0 && (
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-semibold text-slate-600">Incluir Obra no Lote:</span>
-                            <select
-                              onChange={(e) => {
-                                if (!e.target.value) return;
-                                const o = obras.find((ob) => ob.id === e.target.value);
-                                if (o) handleAdicionarObraAoLote(o.id, o.nome);
-                                e.target.value = "";
-                              }}
-                              className="bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none cursor-pointer"
-                            >
-                              <option value="">Selecionar obra para adicionar...</option>
-                              {obras
-                                .filter((o) => !loteObrasParticipantes.some((p) => p.id === o.id))
-                                .map((o) => (
-                                  <option key={o.id} value={o.id}>
-                                    + {o.nome}
-                                  </option>
-                                ))}
-                            </select>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Cards de Métricas e Saving Corporativo de Escala */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
-                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 shadow-xs">
-                        <div className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide flex items-center justify-between">
-                          <span>🏆 Melhor Atacadista (Vencedor)</span>
-                          <span className="px-1.5 py-0.5 rounded bg-emerald-200 text-emerald-900 text-[10px] font-black">
-                            1º Lugar
-                          </span>
-                        </div>
-                        <div className="text-base font-black text-emerald-950 mt-1 truncate" title={resumoComprasColetivas.vencedor?.nome}>
-                          {resumoComprasColetivas.vencedor?.nome || "A definir cotação"}
-                        </div>
-                        <div className="text-xs text-emerald-700 font-semibold mt-0.5">
-                          Lote: <strong>{formatBRL(resumoComprasColetivas.vencedor?.valorTotal || 0)}</strong>
-                        </div>
-                      </div>
-
-                      <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 shadow-xs">
-                        <div className="text-[11px] font-bold text-sky-800 uppercase tracking-wide">
-                          💡 Economia Corporativa (Saving)
-                        </div>
-                        <div className="text-xl font-black text-sky-950 mt-1">
-                          {formatBRL(resumoComprasColetivas.vencedor?.savingEmRelacaoAoVarejo || 0)}
-                        </div>
-                        <div className="text-xs text-sky-700 font-semibold mt-0.5">
-                          Economia de <strong>{(resumoComprasColetivas.vencedor?.percentualSaving || 0).toFixed(1)}%</strong> vs Varejo
-                        </div>
-                      </div>
-
-                      <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 shadow-xs">
-                        <div className="text-[11px] font-bold text-rose-800 uppercase tracking-wide">
-                          🛒 Custo Base Balcão (Sem Escala)
-                        </div>
-                        <div className="text-lg font-black text-rose-950 mt-1">
-                          {formatBRL(resumoComprasColetivas.custoTotalVarejo)}
-                        </div>
-                        <div className="text-xs text-rose-700 font-semibold mt-0.5">
-                          Se cada obra comprasse picado no balcão
-                        </div>
-                      </div>
-
-                      <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 shadow-xs">
-                        <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wide">
-                          🏢 Obras & Insumos no Lote
-                        </div>
-                        <div className="text-lg font-black text-slate-900 mt-1">
-                          {loteObrasParticipantes.length} Obras | {loteItens.length} Insumos
-                        </div>
-                        <div className="text-xs text-slate-500 mt-0.5">
-                          {loteFornecedores.length} fornecedores equalizados
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Cards de Rateio Individual por Empreendimento */}
-                  <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
-                    <div className="text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-sky-600">📊</span>
-                        <span>Rateio por Empreendimento (Com Preço Negociado de Atacado):</span>
-                      </div>
-                      <span className="text-[11px] text-slate-500 font-normal">
-                        Cada obra paga apenas o que consome, usufruindo do desconto corporativo
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                      {resumoComprasColetivas.rateioPorObra.length === 0 ? (
-                        <div className="col-span-full text-center py-6 text-xs text-slate-500 bg-slate-50 rounded-lg border border-dashed border-slate-300">
-                          Nenhuma obra vinculada ao lote. Cadastre obras no sistema ou selecione-as no seletor acima para consolidar o rateio corporativo.
-                        </div>
-                      ) : (
-                        resumoComprasColetivas.rateioPorObra.map((r) => (
-                        <div
-                          key={r.obraId}
-                          className="bg-slate-50 hover:bg-slate-100/80 border border-slate-200 rounded-lg p-3 transition"
-                        >
-                          <div className="flex items-center justify-between">
-                            <span className="font-extrabold text-xs text-slate-900">
-                              🏢 {r.obraNome}
-                            </span>
-                            <span className="text-[10px] font-bold text-slate-500">
-                              {r.totalItensObra} insumo(s)
-                            </span>
-                          </div>
-                          <div className="text-base font-black text-slate-900 mt-1">
-                            {formatBRL(r.subtotalNegociadoObra)}
-                          </div>
-                          <div className="text-[11px] text-emerald-700 font-bold mt-0.5 flex items-center justify-between">
-                            <span>Economia gerada:</span>
-                            <span>{formatBRL(r.savingObra)} ({r.percSavingObra.toFixed(1)}%)</span>
-                          </div>
-                        </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  {/* TABELA CORPORATIVA: DEMANDAS POR OBRA, VOLUME CONSOLIDADO E EQUALIZAÇÃO DE FORNECEDORES */}
-                  <div className="bg-white rounded-xl border border-slate-300 shadow-sm overflow-hidden">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs text-left border-collapse min-w-[1000px]">
-                        <thead>
-                          {/* LINHA 1 DE CABEÇALHO */}
-                          <tr className="bg-slate-900 text-white border-b border-slate-800 font-bold">
-                            <th
-                              rowSpan={2}
-                              className="py-3 px-3 text-left border-r-2 border-slate-700 bg-slate-800 align-middle min-w-[200px]"
-                            >
-                              INSUMO / ESPECIFICAÇÃO
-                            </th>
-                            <th
-                              rowSpan={2}
-                              className="py-3 px-2 text-center border-r border-slate-700 bg-slate-800 align-middle w-12"
-                            >
-                              UND
-                            </th>
-                            <th
-                              colSpan={Math.max(1, loteObrasParticipantes.length)}
-                              className="py-2 px-2 text-center border-r-2 border-slate-700 bg-sky-950 text-sky-200 font-black tracking-wider text-[11px]"
-                            >
-                              DEMANDAS PROGRAMADAS POR OBRA
-                            </th>
-                            <th
-                              rowSpan={2}
-                              className="py-3 px-2 text-center border-r border-slate-700 bg-amber-500/20 text-amber-300 font-black align-middle text-xs min-w-[70px]"
-                            >
-                              VOLUME<br />TOTAL
-                            </th>
-                            <th
-                              rowSpan={2}
-                              className="py-3 px-2 text-right border-r-2 border-slate-700 bg-rose-500/20 text-rose-300 font-bold align-middle text-xs min-w-[85px]"
-                            >
-                              REF. VAREJO<br />(UN.)
-                            </th>
-                            {loteFornecedores.map((f) => (
-                              <th
-                                key={f.id}
-                                className="py-2.5 px-3 text-center border-r border-slate-700 bg-slate-900 font-extrabold text-xs min-w-[160px]"
-                              >
-                                <div className="flex items-center justify-between gap-1">
-                                  <input
-                                    type="text"
-                                    value={f.nome}
-                                    onChange={(e) => handleAtualizarNomeFornecedorColetivo(f.id, e.target.value)}
-                                    placeholder="Nome Atacadista"
-                                    className="bg-slate-800 border border-slate-700 hover:border-slate-500 focus:border-amber-400 text-white font-black text-center text-xs w-full outline-none uppercase py-1 px-1.5 rounded"
-                                    title="Editar nome do fornecedor atacadista"
-                                  />
-                                  {loteFornecedores.length > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoverFornecedorColetivo(f.id)}
-                                      className="text-slate-400 hover:text-rose-400 text-xs px-1 font-bold"
-                                      title="Remover este fornecedor"
-                                    >
-                                      ✕
-                                    </button>
-                                  )}
-                                </div>
-                                <div className="flex items-center justify-center gap-1 mt-1 text-[10px] font-normal text-slate-300">
-                                  <input
-                                    type="text"
-                                    value={f.contato}
-                                    onChange={(e) => handleAtualizarContatoFornecedorColetivo(f.id, e.target.value)}
-                                    placeholder="Contato..."
-                                    className="bg-slate-800/80 border border-slate-700 hover:border-slate-500 text-slate-300 text-[10px] text-center w-24 outline-none py-0.5 rounded"
-                                  />
-                                </div>
-                              </th>
-                            ))}
-                            <th
-                              rowSpan={2}
-                              className="py-3 px-2 text-center bg-slate-800 align-middle w-10 text-slate-400"
-                            >
-                              Ação
-                            </th>
-                          </tr>
-
-                          {/* LINHA 2 DE CABEÇALHO */}
-                          <tr className="bg-slate-100 text-slate-700 border-b-2 border-slate-300 font-black text-[11px]">
-                            {loteObrasParticipantes.length === 0 ? (
-                              <th className="py-2 px-2 text-center border-r border-slate-300 bg-sky-50 text-slate-400 italic font-normal text-[10px]">
-                                Nenhuma obra
-                              </th>
-                            ) : (
-                              loteObrasParticipantes.map((o) => (
-                              <th
-                                key={o.id}
-                                className="py-2 px-2 text-center border-r border-slate-300 bg-sky-50 text-sky-950 font-bold min-w-[70px]"
-                              >
-                                <div className="flex items-center justify-center gap-1">
-                                  <span className="truncate max-w-[80px]" title={o.nome}>
-                                    {o.nome}
-                                  </span>
-                                  {loteObrasParticipantes.length > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleRemoverObraDoLote(o.id)}
-                                      className="text-slate-400 hover:text-rose-500 text-[10px]"
-                                      title="Remover esta obra do lote"
-                                    >
-                                      ✕
-                                    </button>
-                                  )}
-                                </div>
-                              </th>
-                              ))
-                            )}
-                            {loteFornecedores.map((f) => (
-                              <th
-                                key={`sub-${f.id}`}
-                                className="py-2 px-2 text-center border-r border-slate-300 bg-emerald-50 text-emerald-950 font-bold"
-                              >
-                                PREÇO LOTE (UN.)
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-
-                        <tbody className="divide-y divide-slate-200">
-                          {resumoComprasColetivas.itensCalculados.length === 0 ? (
-                            <tr>
-                              <td
-                                colSpan={4 + Math.max(1, loteObrasParticipantes.length) + Math.max(1, loteFornecedores.length)}
-                                className="py-12 text-center text-slate-500 bg-slate-50/50"
-                              >
-                                <div className="max-w-md mx-auto space-y-3">
-                                  <svg className="w-10 h-10 mx-auto text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
-                                  <div className="font-bold text-slate-800 text-sm">{"Nenhum insumo inclu\u00EDdo neste lote"}</div>
-                                  <p className="text-xs text-slate-500">
-                                    {"Este lote est\u00E1 pronto para cota\u00E7\u00E3o real. Adicione insumos manualmente ou puxe demandas abertas das suas obras."}
-                                  </p>
-                                  <div className="flex items-center justify-center gap-2 pt-2">
-                                    <button
-                                      type="button"
-                                      onClick={handleAdicionarItemColetivo}
-                                      className="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
-                                    >
-                                      <span>+</span> Adicionar Primeiro Insumo
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={handlePuxarDemandasDeSCsAbertas}
-                                      className="px-3.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-800 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-xs"
-                                    >
-                                      <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-                                      <span>Puxar Demandas de SCs</span>
-                                    </button>
-                                  </div>
-                                </div>
-                              </td>
-                            </tr>
-                          ) : (
-                            resumoComprasColetivas.itensCalculados.map((it) => (
-                            <tr key={it.id} className="hover:bg-slate-50/70 transition-colors">
-                              {/* Descrição do Insumo */}
-                              <td className="py-2 px-3 border-r-2 border-slate-300">
-                                <input
-                                  type="text"
-                                  value={it.descricao}
-                                  onChange={(e) => handleAtualizarDescricaoItemColetivo(it.id, e.target.value)}
-                                  placeholder="Descrição do insumo..."
-                                  className="w-full bg-slate-50 border border-slate-200 hover:border-slate-400 focus:border-slate-900 focus:bg-white text-xs font-bold text-slate-900 px-2 py-1 rounded outline-none"
-                                />
-                              </td>
-
-                              {/* Unidade */}
-                              <td className="py-2 px-1 text-center border-r border-slate-300">
-                                <input
-                                  type="text"
-                                  value={it.unidade}
-                                  onChange={(e) => handleAtualizarUndItemColetivo(it.id, e.target.value)}
-                                  className="w-8 text-center font-bold text-xs bg-transparent border-b border-transparent hover:border-slate-300 focus:border-slate-900 outline-none text-slate-600"
-                                />
-                              </td>
-
-                              {/* Demandas por Obra (Colunas editáveis de cada empreendimento) */}
-                              {loteObrasParticipantes.map((obra) => {
-                                const qtd = it.demandasPorObra[obra.id] || 0;
-                                return (
-                                  <td
-                                    key={`${it.id}-${obra.id}`}
-                                    className="py-2 px-1.5 text-center border-r border-slate-300 bg-sky-50/20"
-                                  >
-                                    <input
-                                      type="number"
-                                      step="1"
-                                      min="0"
-                                      value={qtd === 0 ? "" : qtd}
-                                      onChange={(e) =>
-                                        handleAtualizarDemandaItem(
-                                          it.id,
-                                          obra.id,
-                                          parseFloat(e.target.value) || 0
-                                        )
-                                      }
-                                      placeholder="0"
-                                      className="w-16 text-center font-bold text-xs bg-white border border-slate-200 hover:border-sky-400 focus:border-sky-600 rounded py-1 px-1 outline-none text-slate-900"
-                                      title={`Quantidade necessária para ${obra.nome}`}
-                                    />
-                                  </td>
-                                );
-                              })}
-
-                              {/* Volume Total Consolidado */}
-                              <td className="py-2 px-2 text-center border-r border-slate-300 bg-amber-50 font-black text-amber-950 text-xs">
-                                {it.qtdTotalItem}
-                              </td>
-
-                              {/* Preço de Referência Varejo */}
-                              <td className="py-2 px-2 text-right border-r-2 border-slate-300 bg-rose-50/40">
-                                <div className="flex items-center justify-end gap-1">
-                                  <span className="text-[10px] text-slate-400">R$</span>
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    value={it.precoReferenciaVarejo === 0 ? "" : it.precoReferenciaVarejo}
-                                    onChange={(e) =>
-                                      handleAtualizarPrecoReferencia(
-                                        it.id,
-                                        parseFloat(e.target.value) || 0
-                                      )
-                                    }
-                                    placeholder="0,00"
-                                    className="w-18 text-right font-semibold text-xs bg-white border border-rose-200 hover:border-rose-400 focus:border-slate-900 rounded py-1 px-1.5 outline-none text-rose-900"
-                                    title="Preço unitário de balcão/varejo para cálculo do saving de escala"
-                                  />
-                                </div>
-                              </td>
-
-                              {/* Preços Unitários Negociados por Fornecedor Atacadista */}
-                              {loteFornecedores.map((f) => {
-                                const preco = it.precosFornecedores[f.id] || 0;
-                                return (
-                                  <td
-                                    key={`${it.id}-${f.id}`}
-                                    className="py-2 px-3 text-right border-r border-slate-300"
-                                  >
-                                    <div className="flex items-center justify-end gap-1">
-                                      <span className="text-[10px] text-slate-400 font-bold">R$</span>
-                                      <input
-                                        type="number"
-                                        step="0.01"
-                                        min="0"
-                                        value={preco === 0 ? "" : preco}
-                                        onChange={(e) =>
-                                          handleAtualizarPrecoFornecedorColetivo(
-                                            it.id,
-                                            f.id,
-                                            parseFloat(e.target.value) || 0
-                                          )
-                                        }
-                                        placeholder="0,00"
-                                        className="w-20 text-right font-bold text-xs bg-slate-50 border border-slate-200 hover:border-slate-400 focus:border-emerald-600 focus:bg-white rounded py-1 px-1.5 outline-none text-slate-900"
-                                        title={`Preço unitário em lote para ${f.nome}`}
-                                      />
-                                    </div>
-                                  </td>
-                                );
-                              })}
-
-                              {/* Ação Remover Item */}
-                              <td className="py-2 px-1 text-center">
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoverItemColetivo(it.id)}
-                                  className="text-slate-300 hover:text-rose-500 font-bold text-xs px-1"
-                                  title="Remover este item do lote"
-                                >
-                                  ✕
-                                </button>
-                              </td>
-                            </tr>
-                            ))
-                          )}
-                        </tbody>
-
-                        {/* RODAPÉ EXECUTIVO DE TOTAIS */}
-                        <tfoot>
-                          {/* Linha Condições Comerciais e Frete */}
-                          <tr className="bg-slate-100 text-slate-700 text-xs font-semibold border-t-2 border-slate-300">
-                            <td
-                              colSpan={2 + Math.max(1, loteObrasParticipantes.length) + 2}
-                              className="py-2 px-3 text-right border-r-2 border-slate-300 text-[11px]"
-                            >
-                              Condições Comerciais & Frete do Lote:
-                            </td>
-                            {loteFornecedores.map((f) => (
-                              <td key={`cond-${f.id}`} className="py-2 px-2 border-r border-slate-300">
-                                <div className="space-y-1 text-[10px]">
-                                  <div className="flex items-center justify-between gap-1">
-                                    <span className="text-slate-500">Prazo:</span>
-                                    <input
-                                      type="text"
-                                      value={f.condicaoPagamento}
-                                      onChange={(e) =>
-                                        handleAtualizarCondicaoFornecedorColetivo(f.id, e.target.value)
-                                      }
-                                      placeholder="Ex: 30 DDL"
-                                      className="bg-white border border-slate-200 text-center text-[10px] w-20 py-0.5 rounded outline-none"
-                                    />
-                                  </div>
-                                  <div className="flex items-center justify-between gap-1">
-                                    <span className="text-slate-500">Frete:</span>
-                                    <div className="flex items-center gap-1">
-                                      <select
-                                        value={f.tipoFrete}
-                                        onChange={(e) =>
-                                          handleAtualizarFreteFornecedorColetivo(
-                                            f.id,
-                                            e.target.value as "CIF" | "FOB",
-                                            f.valorFreteTotal
-                                          )
-                                        }
-                                        className="bg-white border border-slate-200 text-[10px] py-0.5 rounded outline-none"
-                                      >
-                                        <option value="CIF">CIF</option>
-                                        <option value="FOB">FOB</option>
-                                      </select>
-                                      {f.tipoFrete === "FOB" && (
-                                        <input
-                                          type="number"
-                                          value={f.valorFreteTotal === 0 ? "" : f.valorFreteTotal}
-                                          onChange={(e) =>
-                                            handleAtualizarFreteFornecedorColetivo(
-                                              f.id,
-                                              f.tipoFrete,
-                                              parseFloat(e.target.value) || 0
-                                            )
-                                          }
-                                          placeholder="R$"
-                                          className="w-12 text-right bg-white border border-slate-200 text-[10px] py-0.5 px-1 rounded outline-none"
-                                        />
-                                      )}
-                                    </div>
-                                  </div>
-                                </div>
-                              </td>
-                            ))}
-                            <td className="bg-slate-100"></td>
-                          </tr>
-
-                          {/* Linha Total Geral do Lote */}
-                          <tr className="bg-slate-900 text-white font-black text-xs">
-                            <td
-                              colSpan={2 + Math.max(1, loteObrasParticipantes.length)}
-                              className="py-3 px-3 text-right border-r-2 border-slate-700 uppercase tracking-wider text-xs"
-                            >
-                              VALOR TOTAL CONSOLIDADO:
-                            </td>
-                            <td className="py-3 px-2 text-center border-r border-slate-700 bg-amber-500/10 text-amber-300">
-                              -
-                            </td>
-                            <td className="py-3 px-2 text-right border-r-2 border-slate-700 bg-rose-950/60 text-rose-300 tabular-nums">
-                              {formatBRL(resumoComprasColetivas.custoTotalVarejo)}
-                            </td>
-                            {resumoComprasColetivas.fornecedoresCalculados.map((f) => {
-                              const isVencedor = resumoComprasColetivas.vencedor?.id === f.id;
-                              return (
-                                <td
-                                  key={`total-${f.id}`}
-                                  className={`py-3 px-3 text-right border-r border-slate-800 ${
-                                    isVencedor
-                                      ? "bg-emerald-900/90 text-emerald-300 ring-2 ring-emerald-400 inset-0"
-                                      : ""
-                                  }`}
-                                >
-                                  <div className="text-sm font-black tabular-nums">
-                                    {formatBRL(f.valorTotal)}
-                                  </div>
-                                  {isVencedor && (
-                                    <div className="text-[10px] text-emerald-400 font-extrabold flex items-center justify-end gap-1 mt-0.5">
-                                      <span>🏆 1º LUGAR</span>
-                                      <span>(-{f.percentualSaving.toFixed(1)}%)</span>
-                                    </div>
-                                  )}
-                                </td>
-                              );
-                            })}
-                            <td className="bg-slate-900"></td>
-                          </tr>
-                        </tfoot>
-                      </table>
-                    </div>
-                  </div>
-                </div>
-              )}
+            <ComprasColetivasView
+              obras={obras}
+              loteColetivoTitulo={loteColetivoTitulo}
+              setLoteColetivoTitulo={setLoteColetivoTitulo}
+              loteObrasParticipantes={loteObrasParticipantes}
+              loteItens={loteItens}
+              loteFornecedores={loteFornecedores}
+              resumoComprasColetivas={resumoComprasColetivas}
+              handlePuxarDemandasDeSCsAbertas={handlePuxarDemandasDeSCsAbertas}
+              handleAdicionarItemColetivo={handleAdicionarItemColetivo}
+              handleAdicionarFornecedorColetivo={handleAdicionarFornecedorColetivo}
+              handleSalvarLoteColetivo={handleSalvarLoteColetivo}
+              handleDesmembrarEEmitirOCs={handleDesmembrarEEmitirOCs}
+              handleAdicionarObraAoLote={handleAdicionarObraAoLote}
+              handleRemoverObraDoLote={handleRemoverObraDoLote}
+              handleAtualizarNomeFornecedorColetivo={handleAtualizarNomeFornecedorColetivo}
+              handleRemoverFornecedorColetivo={handleRemoverFornecedorColetivo}
+              handleAtualizarContatoFornecedorColetivo={handleAtualizarContatoFornecedorColetivo}
+              handleAtualizarDescricaoItemColetivo={handleAtualizarDescricaoItemColetivo}
+              handleAtualizarUndItemColetivo={handleAtualizarUndItemColetivo}
+              handleAtualizarDemandaItem={handleAtualizarDemandaItem}
+              handleAtualizarPrecoReferencia={handleAtualizarPrecoReferencia}
+              handleAtualizarPrecoFornecedorColetivo={handleAtualizarPrecoFornecedorColetivo}
+              handleRemoverItemColetivo={handleRemoverItemColetivo}
+              handleAtualizarCondicaoFornecedorColetivo={handleAtualizarCondicaoFornecedorColetivo}
+              handleAtualizarFreteFornecedorColetivo={handleAtualizarFreteFornecedorColetivo}
+            />
+          )}
 
 
           {/* ============================================================= */}
@@ -18509,352 +16904,15 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
           {/* ABA: CONTRATOS DE SUBEMPREITADA & MEDIÇÕES (`Medicoes`)       */}
           {/* ============================================================= */}
           {activeTab === "Medicoes" && (
-            <div className="space-y-6">
-              {/* KPIs de Contratos e Medições */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Contratos Ativos
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                    {contratos.filter((c) => c.status === "Ativo").length}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    Subempreiteiros em execução
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Valor Global Contratado
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                    {formatBRL(
-                      contratos.reduce((acc, c) => acc + c.valorTotal, 0)
-                    )}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    Total em carteira de contratos
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Total Medido Acumulado
-                  </div>
-                  <div className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
-                    {formatBRL(
-                      contratos.reduce(
-                        (acc, c) =>
-                          acc +
-                          (c?.medicoes || []).reduce(
-                            (bmAcc, bm) => bmAcc + bm.valorBruto,
-                            0
-                          ),
-                        0
-                      )
-                    )}
-                  </div>
-                  <div className="text-xs text-emerald-800 font-medium mt-1">
-                    Avanço físico financeiro apurado
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Retenções Técnicas (5% / 11%)
-                  </div>
-                  <div className="text-2xl font-bold text-blue-700 mt-1 tabular-nums">
-                    {formatBRL(
-                      contratos.reduce(
-                        (acc, c) =>
-                          acc +
-                          (c?.medicoes || []).reduce(
-                            (bmAcc, bm) => bmAcc + bm.valorRetencao,
-                            0
-                          ),
-                        0
-                      )
-                    )}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    Fundo de reserva de garantia retido
-                  </div>
-                </div>
-              </div>
-
-              {/* Barra de Ações e Filtro de Obra */}
-              <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-semibold text-slate-700">
-                    Filtrar por Obra:
-                  </span>
-                  <select
-                    value={obraFiltro}
-                    onChange={(e) => setObraFiltro(e.target.value)}
-                    className="bg-slate-50 border border-slate-300 rounded-md px-3 py-1.5 text-xs font-medium text-slate-800"
-                  >
-                    <option value="ALL">Todas as Obras (Global)</option>
-                    {obras.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.nome} ({o.sigla})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowNovoContratoModal(true)}
-                  className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5"
-                >
-                  <span>+ Novo Contrato de Subempreitada</span>
-                </button>
-              </div>
-
-              {/* Lista Detalhada de Contratos e seus Boletins de Medição */}
-              <div className="space-y-5">
-                {contratos.filter((c) => obraFiltro === "ALL" || c.obraId === obraFiltro).length === 0 ? (
-                  <div className="bg-white rounded-lg border border-slate-200 p-12 text-center shadow-xs">
-                    <span className="text-3xl mb-2 inline-block">📐</span>
-                    <p className="font-semibold text-slate-700 text-sm">
-                      Nenhum contrato de subempreiteiro cadastrado
-                    </p>
-                    <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
-                      Cadastre contratos de mão de obra e subempreitada para gerenciar retenções técnicas, avanço físico e boletins de medição (BM).
-                    </p>
-                  </div>
-                ) : (
-                contratos
-                  .filter(
-                    (c) => obraFiltro === "ALL" || c.obraId === obraFiltro
-                  )
-                  .map((contrato) => {
-                    const totalMedidoBruto = contrato.medicoes.reduce(
-                      (acc, bm) => acc + bm.valorBruto,
-                      0
-                    );
-                    const percentualTotalMedido =
-                      contrato.valorTotal > 0
-                        ? Math.min(
-                            100,
-                            (totalMedidoBruto / contrato.valorTotal) * 100
-                          )
-                        : 0;
-                    const saldoContratual = Math.max(
-                      0,
-                      contrato.valorTotal - totalMedidoBruto
-                    );
-
-                    return (
-                      <div
-                        key={contrato.id}
-                        className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden"
-                      >
-                        {/* Cabeçalho do Contrato */}
-                        <div className="p-5 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-start justify-between gap-4">
-                          <div>
-                            <div className="flex items-center gap-2.5">
-                              <span className="font-bold text-slate-900 text-base">
-                                {contrato.numeroContrato}
-                              </span>
-                              <span className="text-slate-400">•</span>
-                              <span className="font-semibold text-slate-900 text-base">
-                                {contrato.empreiteiro}
-                              </span>
-                              <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
-                                {contrato.status}
-                              </span>
-                            </div>
-                            <div className="text-xs text-slate-600 mt-1">
-                              <strong>Objeto:</strong> {contrato.objeto}
-                            </div>
-                            <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-3">
-                              <span>CNPJ: {contrato.cnpj}</span>
-                              <span>•</span>
-                              <span>Obra: <strong>{contrato.obraNome}</strong></span>
-                              <span>•</span>
-                              <span>Disciplina: {contrato.categoria}</span>
-                              <span>•</span>
-                              <span>Vigência: {contrato.dataInicio} a {contrato.previsaoFim}</span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-3">
-                            <div className="text-right">
-                              <div className="text-xs text-slate-500 font-medium">
-                                Valor Total do Contrato
-                              </div>
-                              <div className="text-lg font-bold text-slate-900 tabular-nums">
-                                {formatBRL(contrato.valorTotal)}
-                              </div>
-                              <div className="text-[11px] text-slate-500">
-                                Retenção Técnica: {contrato.percentualRetencao}%
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setShowNovoBmModalContrato(contrato)}
-                              className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition flex items-center gap-1.5"
-                            >
-                              <span>+ Lançar Medição (BM)</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Barra de Progresso Físico-Financeiro */}
-                        <div className="px-5 py-3 bg-white border-b border-slate-100 flex items-center justify-between gap-4 text-xs">
-                          <div className="flex items-center gap-4 text-slate-700">
-                            <span>
-                              Medido:{" "}
-                              <strong className="text-emerald-700">
-                                {formatBRL(totalMedidoBruto)} (
-                                {percentualTotalMedido.toFixed(1)}%)
-                              </strong>
-                            </span>
-                            <span>•</span>
-                            <span>
-                              Saldo a Medir:{" "}
-                              <strong className="text-slate-900">
-                                {formatBRL(saldoContratual)}
-                              </strong>
-                            </span>
-                          </div>
-                          <div className="w-48 bg-slate-200 h-2 rounded-full overflow-hidden">
-                            <div
-                              className="bg-emerald-600 h-2 rounded-full transition-all"
-                              style={{ width: `${percentualTotalMedido}%` }}
-                            />
-                          </div>
-                        </div>
-
-                        {/* Tabela de Boletins de Medição */}
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-xs border-collapse text-left">
-                            <thead>
-                              <tr className="bg-slate-50/90 border-b border-slate-200 font-semibold text-slate-600">
-                                <th className="py-2.5 px-4">Nº BM</th>
-                                <th className="py-2.5 px-4">Data / Período</th>
-                                <th className="py-2.5 px-4 text-center">% Medido</th>
-                                <th className="py-2.5 px-4 text-right">Valor Bruto</th>
-                                <th className="py-2.5 px-4 text-right">Retenção ({contrato.percentualRetencao}%)</th>
-                                <th className="py-2.5 px-4 text-right">Valor Líquido</th>
-                                <th className="py-2.5 px-4">Engenheiro / Obra</th>
-                                <th className="py-2.5 px-4 text-center">Status</th>
-                                <th className="py-2.5 px-4 text-right">Ação</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                              {contrato.medicoes.length === 0 ? (
-                                <tr>
-                                  <td
-                                    colSpan={9}
-                                    className="py-4 text-center text-slate-400 italic"
-                                  >
-                                    Nenhum boletim de medição lançado ainda para este contrato.
-                                  </td>
-                                </tr>
-                              ) : (
-                                contrato.medicoes.map((bm) => (
-                                  <tr key={bm.id} className="hover:bg-slate-50">
-                                    <td className="py-3 px-4 font-bold text-slate-900 tabular-nums">
-                                      {bm.numeroBm}
-                                    </td>
-                                    <td className="py-3 px-4">
-                                      <div className="font-medium text-slate-900">{bm.dataMedicao}</div>
-                                      <div className="text-[11px] text-slate-500">{bm.periodoReferencia}</div>
-                                    </td>
-                                    <td className="py-3 px-4 text-center">
-                                      <span className="font-semibold text-slate-800">
-                                        {bm.percentualMedidoPeriodo}%
-                                      </span>
-                                      <span className="text-[10px] text-slate-400 block">
-                                        (Acum. {bm.percentualAcumulado}%)
-                                      </span>
-                                    </td>
-                                    <td className="py-3 px-4 text-right font-medium text-slate-900 tabular-nums">
-                                      {formatBRL(bm.valorBruto)}
-                                    </td>
-                                    <td className="py-3 px-4 text-right text-blue-700 font-medium tabular-nums">
-                                      - {formatBRL(bm.valorRetencao)}
-                                    </td>
-                                    <td className="py-3 px-4 text-right font-bold text-emerald-800 tabular-nums">
-                                      {formatBRL(bm.valorLiquido)}
-                                    </td>
-                                    <td className="py-3 px-4">
-                                      <div className="font-medium text-slate-900">{bm.engenheiroResponsavel}</div>
-                                      <div className="text-[11px] text-slate-500 truncate max-w-xs">{bm.observacoes}</div>
-                                    </td>
-                                    <td className="py-3 px-4 text-center whitespace-nowrap">
-                                      <span
-                                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold inline-block ${
-                                          bm.status === "Pago"
-                                            ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
-                                            : bm.status === "Aprovado para Pagamento"
-                                            ? "bg-blue-100 text-blue-900 border border-blue-300"
-                                            : "bg-amber-100 text-amber-900 border border-amber-300"
-                                        }`}
-                                      >
-                                        {bm.status === "Pago"
-                                          ? "🟢 Pago"
-                                          : bm.status === "Aprovado para Pagamento"
-                                          ? "🔵 Aprovado"
-                                          : "🟡 Pendente"}
-                                      </span>
-                                      {bm.notaFiscal && (
-                                        <div className="text-[10px] text-slate-600 font-medium mt-0.5">
-                                          {bm.notaFiscal}
-                                        </div>
-                                      )}
-                                    </td>
-                                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                                      {bm.status === "Pendente Aprovação" && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleAprovarPagarBm(
-                                              contrato.id,
-                                              bm.id,
-                                              "Aprovado para Pagamento"
-                                            )
-                                          }
-                                          className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-semibold transition"
-                                        >
-                                          Aprovar BM
-                                        </button>
-                                      )}
-                                      {bm.status === "Aprovado para Pagamento" && (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            handleAprovarPagarBm(
-                                              contrato.id,
-                                              bm.id,
-                                              "Pago"
-                                            )
-                                          }
-                                          className="px-2.5 py-1 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-semibold transition"
-                                        >
-                                          Confirmar Pagamento
-                                        </button>
-                                      )}
-                                      {bm.status === "Pago" && (
-                                        <span className="text-[11px] font-semibold text-emerald-800">
-                                          ✓ Liquidado
-                                        </span>
-                                      )}
-                                    </td>
-                                  </tr>
-                                ))
-                              )}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-                    );
-                  }))}
-              </div>
-            </div>
+            <MedicoesContratosView
+              obras={obras}
+              obraFiltro={obraFiltro}
+              setObraFiltro={setObraFiltro}
+              contratos={contratos}
+              setShowNovoContratoModal={setShowNovoContratoModal}
+              setShowNovoBmModalContrato={setShowNovoBmModalContrato}
+              handleAprovarPagarBm={handleAprovarPagarBm}
+            />
           )}
 
           {/* ============================================================= */}
@@ -19628,419 +17686,24 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
           {/* ABA 5: IMPORTAR PLANILHAS (`Importacao`)                      */}
           {/* ============================================================= */}
           {activeTab === "Importacao" && (
-            <div>
-              {/* Topo com 3 Cards de Números Simples (Regra do Número Único) */}
-              <div className="grid grid-cols-3 gap-4 mb-6">
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Linhas Lidas
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                    {itensPlanilha.length}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Itens extraídos de planilhas (.xlsx / .csv)
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Fornecedores Identificados
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                    {new Set(itensPlanilha.map((i) => i.fornecedor)).size}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Cadastros identificados nas planilhas
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Pendências para Revisão
-                  </div>
-                  <div className="text-2xl font-bold text-amber-700 mt-1 tabular-nums">
-                    {itensPlanilha.filter((i) => i.status === "Pendente").length}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Itens aguardando aprovação
-                  </div>
-                </div>
-              </div>
-
-              {/* Área de Upload Funcional */}
-              <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm mb-6 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-base font-bold text-slate-900">
-                    Importar Planilhas Antigas (.xlsx, .xls, .csv)
-                  </h2>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Selecione uma planilha do computador para higienizar
-                    fornecedores, insumos e histórico de preços
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".xlsx,.xls,.csv"
-                    onChange={(e) => handleUploadPlanilha(e.target.files)}
-                    className="text-xs text-slate-700 file:mr-3 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-slate-900 file:text-white hover:file:bg-slate-800 cursor-pointer"
-                  />
-                </div>
-              </div>
-
-              {/* Sub-Abas Simples: Itens Lidos | Fornecedores Duplicados | Colaboradores */}
-              <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-                <div className="px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => setSubAbaImportacao("itens")}
-                      className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition ${
-                        subAbaImportacao === "itens"
-                          ? "bg-slate-900 text-white"
-                          : "bg-white text-slate-700 border border-slate-300"
-                      }`}
-                    >
-                      Itens Lidos ({itensPlanilha.length})
-                    </button>
-                    <button
-                      onClick={() => setSubAbaImportacao("duplicados")}
-                      className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition ${
-                        subAbaImportacao === "duplicados"
-                          ? "bg-slate-900 text-white"
-                          : "bg-white text-slate-700 border border-slate-300"
-                      }`}
-                    >
-                      Fornecedores Duplicados ({duplicidades.length})
-                    </button>
-                    <button
-                      onClick={() => setSubAbaImportacao("colaboradores")}
-                      className={`px-3.5 py-1.5 rounded-md text-xs font-semibold transition ${
-                        subAbaImportacao === "colaboradores"
-                          ? "bg-slate-900 text-white"
-                          : "bg-white text-slate-700 border border-slate-300"
-                      }`}
-                    >
-                      Colaboradores ({colaboradores.length})
-                    </button>
-                  </div>
-
-                  {/* Ações em Lote */}
-                  <div className="flex items-center gap-2">
-                    {subAbaImportacao === "itens" && itensPlanilha.length > 0 && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={handleAprovarTodosItensPlanilha}
-                          className="px-3 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
-                          title="Aprovar todos os itens pendentes"
-                        >
-                          <span>✅</span> Aprovar Todos (
-                          {
-                            itensPlanilha.filter((i) => i.status === "Pendente")
-                              .length
-                          }
-                          )
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleLimparPlanilhaImportada}
-                          className="px-3 py-1.5 rounded-md bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs font-semibold transition flex items-center gap-1.5"
-                          title="Limpar todos os itens da tabela de importação"
-                        >
-                          <span>🗑️</span> Limpar Tabela
-                        </button>
-                      </>
-                    )}
-
-                    {subAbaImportacao === "duplicados" &&
-                      duplicidades.length > 0 && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={handleAprovarTodasDuplicidades}
-                            className="px-3 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition flex items-center gap-1.5 shadow-sm"
-                            title="Aprovar e unificar todas as duplicidades"
-                          >
-                            <span>✅</span> Unificar Todas (
-                            {
-                              duplicidades.filter((d) => d.status === "Pendente")
-                                .length
-                            }
-                            )
-                          </button>
-                          <button
-                            type="button"
-                            onClick={handleLimparDuplicidades}
-                            className="px-3 py-1.5 rounded-md bg-white hover:bg-rose-50 text-rose-700 border border-rose-300 text-xs font-semibold transition flex items-center gap-1.5"
-                            title="Limpar lista de duplicidades"
-                          >
-                            <span>🗑️</span> Limpar
-                          </button>
-                        </>
-                      )}
-                  </div>
-                </div>
-
-                {/* Sub-aba 1: Itens Lidos */}
-                {subAbaImportacao === "itens" && (
-                  <table className="w-full text-sm border-collapse text-left">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
-                        <th className="py-3 px-4">Data</th>
-                        <th className="py-3 px-4">Fornecedor</th>
-                        <th className="py-3 px-4">Insumo / Material</th>
-                        <th className="py-3 px-4 text-center">Qtd / Unid</th>
-                        <th className="py-3 px-4 text-right">Preço Unit.</th>
-                        <th className="py-3 px-4 text-center">Status</th>
-                        <th className="py-3 px-4 text-right">Ação</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {itensPlanilha.length === 0 ? (
-                        <tr>
-                          <td colSpan={7} className="py-12 text-center text-slate-500 font-medium">
-                            Nenhum item importado. Faça o upload de uma planilha (.xlsx / .csv) acima para importar histórico.
-                          </td>
-                        </tr>
-                      ) : (
-                        itensPlanilha.map((item) => {
-                        const editando = editingImportRowId === item.id;
-                        return (
-                          <tr key={item.id} className="hover:bg-slate-50">
-                            <td className="py-3 px-4 whitespace-nowrap tabular-nums text-slate-700">
-                              {item.data}
-                            </td>
-                            <td className="py-3 px-4 font-semibold text-slate-900">
-                              {editando ? (
-                                <input
-                                  value={item.fornecedor}
-                                  onChange={(e) =>
-                                    setItensPlanilha((prev) =>
-                                      prev.map((r) =>
-                                        r.id === item.id
-                                          ? { ...r, fornecedor: e.target.value }
-                                          : r
-                                      )
-                                    )
-                                  }
-                                  className="border border-slate-400 rounded-sm px-2 py-1 text-xs w-full"
-                                />
-                              ) : (
-                                item.fornecedor
-                              )}
-                            </td>
-                            <td className="py-3 px-4 text-slate-800">
-                              {editando ? (
-                                <input
-                                  value={item.insumo}
-                                  onChange={(e) =>
-                                    setItensPlanilha((prev) =>
-                                      prev.map((r) =>
-                                        r.id === item.id
-                                          ? { ...r, insumo: e.target.value }
-                                          : r
-                                      )
-                                    )
-                                  }
-                                  className="border border-slate-400 rounded-sm px-2 py-1 text-xs w-full"
-                                />
-                              ) : (
-                                item.insumo
-                              )}
-                            </td>
-                            <td className="py-3 px-4 text-center whitespace-nowrap tabular-nums">
-                              {item.quantidade} {item.unidade}
-                            </td>
-                            <td className="py-3 px-4 text-right font-semibold text-slate-900 whitespace-nowrap tabular-nums">
-                              {item.precoUnitario > 0 ? (
-                                formatBRL(item.precoUnitario)
-                              ) : (
-                                <span className="text-slate-400 font-normal italic">
-                                  — (Sem valor)
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 text-center">
-                              <span
-                                className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                                  item.status === "Aprovado"
-                                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                                    : "bg-amber-50 text-amber-800 border border-amber-200"
-                                }`}
-                              >
-                                {item.status}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 text-right whitespace-nowrap">
-                              <div className="inline-flex items-center gap-2">
-                                <button
-                                  onClick={() => {
-                                    setItensPlanilha((prev) =>
-                                      prev.map((r) =>
-                                        r.id === item.id
-                                          ? { ...r, status: "Aprovado" }
-                                          : r
-                                      )
-                                    );
-                                    setEditingImportRowId(null);
-                                  }}
-                                  className="px-2.5 py-1 rounded-sm bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
-                                >
-                                  Aprovar
-                                </button>
-                                <button
-                                  onClick={() =>
-                                    setEditingImportRowId(
-                                      editando ? null : item.id
-                                    )
-                                  }
-                                  className="px-2.5 py-1 rounded-sm bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-semibold"
-                                >
-                                  {editando ? "Salvar" : "Corrigir"}
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      }))}
-                    </tbody>
-                  </table>
-                )}
-
-                {/* Sub-aba 2: Fornecedores Duplicados */}
-                {subAbaImportacao === "duplicados" && (
-                  <table className="w-full text-sm border-collapse text-left">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                        <th className="py-3 px-4">Cadastro Unificado</th>
-                        <th className="py-3 px-4">CNPJ</th>
-                        <th className="py-3 px-4">Variações nas Planilhas</th>
-                        <th className="py-3 px-4 text-center">Similaridade</th>
-                        <th className="py-3 px-4 text-center">Status</th>
-                        <th className="py-3 px-4 text-right">Ação</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {duplicidades.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="py-12 text-center text-slate-500 font-medium">
-                            Nenhum fornecedor duplicado identificado nas planilhas.
-                          </td>
-                        </tr>
-                      ) : (
-                        duplicidades.map((d) => (
-                          <tr key={d.id} className="hover:bg-slate-50">
-                            <td className="py-3 px-4 font-bold text-slate-900">
-                              {d.nomeSugerido}
-                            </td>
-                            <td className="py-3 px-4 whitespace-nowrap tabular-nums text-slate-700">
-                              {d.cnpj}
-                            </td>
-                            <td className="py-3 px-4 text-slate-700">
-                              {d.variacoesPlanilha}
-                            </td>
-                            <td className="py-3 px-4 text-center font-bold text-emerald-700">
-                              {d.similaridade}
-                            </td>
-                            <td className="py-3 px-4 text-center">
-                              <span
-                                className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                                  d.status === "Unificado"
-                                    ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
-                                    : "bg-amber-50 text-amber-800 border border-amber-200"
-                                }`}
-                              >
-                                {d.status}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 text-right whitespace-nowrap">
-                              <button
-                                onClick={() =>
-                                  setDuplicidades((prev) =>
-                                    prev.map((x) =>
-                                      x.id === d.id
-                                        ? { ...x, status: "Unificado" }
-                                        : x
-                                    )
-                                  )
-                                }
-                                className="px-3 py-1 rounded-sm bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
-                              >
-                                Aprovar Unificação
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                )}
-
-                {/* Sub-aba 3: Colaboradores */}
-                {subAbaImportacao === "colaboradores" && (
-                  <table className="w-full text-sm border-collapse text-left">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                        <th className="py-3 px-4">Colaborador</th>
-                        <th className="py-3 px-4">Cargo / Função</th>
-                        <th className="py-3 px-4">Obra Principal</th>
-                        <th className="py-3 px-4 text-right">
-                          Pedidos Históricos
-                        </th>
-                        <th className="py-3 px-4 text-right">Ação</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-200">
-                      {colaboradores.length === 0 ? (
-                        <tr>
-                          <td colSpan={5} className="py-12 text-center text-slate-500 font-medium">
-                            Nenhum colaborador mapeado em planilhas antigas.
-                          </td>
-                        </tr>
-                      ) : (
-                        colaboradores.map((c) => (
-                          <tr key={c.id} className="hover:bg-slate-50">
-                            <td className="py-3 px-4 font-bold text-slate-900">
-                              {c.nome}
-                            </td>
-                            <td className="py-3 px-4 text-slate-700">
-                              {c.cargo}
-                            </td>
-                            <td className="py-3 px-4 text-slate-700">
-                              {c.obraPrincipal}
-                            </td>
-                            <td className="py-3 px-4 text-right font-semibold text-slate-900 tabular-nums">
-                              {c.pedidosHistoricos}
-                            </td>
-                            <td className="py-3 px-4 text-right">
-                              <button
-                                onClick={() =>
-                                  setColaboradores((prev) =>
-                                    prev.map((x) =>
-                                      x.id === c.id
-                                        ? { ...x, status: "Validado" }
-                                        : x
-                                    )
-                                  )
-                                }
-                                className="px-3 py-1 rounded-sm bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
-                              >
-                                {c.status === "Validado"
-                                  ? "Validado ✓"
-                                  : "Aprovar"}
-                              </button>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </div>
+            <ImportacaoPlanilhasView
+              itensPlanilha={itensPlanilha}
+              setItensPlanilha={setItensPlanilha}
+              duplicidades={duplicidades}
+              setDuplicidades={setDuplicidades}
+              colaboradores={colaboradores}
+              setColaboradores={setColaboradores}
+              subAbaImportacao={subAbaImportacao}
+              setSubAbaImportacao={setSubAbaImportacao}
+              editingImportRowId={editingImportRowId}
+              setEditingImportRowId={setEditingImportRowId}
+              fileInputRef={fileInputRef}
+              handleUploadPlanilha={handleUploadPlanilha}
+              handleAprovarTodosItensPlanilha={handleAprovarTodosItensPlanilha}
+              handleLimparPlanilhaImportada={handleLimparPlanilhaImportada}
+              handleAprovarTodasDuplicidades={handleAprovarTodasDuplicidades}
+              handleLimparDuplicidades={handleLimparDuplicidades}
+            />
           )}
 
           {/* ============================================================= */}
@@ -21177,6 +18840,23 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
         </div>
       )}
 
+      {/* MODAL CENTRAL PILOTO AUTOMÁTICO (100% GRATUITO) */}
+      <ModalPilotoAutomatico
+        aberto={showModalPilotoAutomatico}
+        onFechar={() => setShowModalPilotoAutomatico(false)}
+        config={autopilotConfig}
+        onAtualizarConfig={handleAtualizarAutopilotConfig}
+        logs={autopilotLogs}
+        obras={obras}
+        fornecedores={fornecedores}
+        ordens={ordens}
+        estoque={estoque}
+        solicitacoes={solicitacoes}
+        onCriarScAutomatica={handleCriarScAutomaticaWhatsApp}
+        onCriarCotacaoAutomatica={handleCriarCotacaoAutomaticaWhatsApp}
+        onGerarReposicaoEstoque={handleGerarReposicaoEstoqueAutomatica}
+      />
+
       {/* MODAL ONE-PAGER EXECUTIVO DA DIRETORIA EM PDF */}
       <ModalOnePagerExecutivoPdf
         isOpen={showModalOnePager}
@@ -22031,153 +19711,196 @@ function TelaLoginCorporativa({
   const [mostrarSenha, setMostrarSenha] = useState(false);
 
   return (
-    <div className="min-h-screen w-full bg-slate-900 text-slate-900 font-sans flex flex-col items-center justify-center p-4 relative overflow-hidden">
-      {/* Botão de Alternar Modo Noturno Verde Militar no Login */}
+    <div className="min-h-screen w-full bg-[#09110C] font-sans grid grid-cols-1 lg:grid-cols-12 relative overflow-hidden">
+      {/* Botão de Alternar Modo Noturno */}
       {onToggleTema && (
         <button
           type="button"
           onClick={onToggleTema}
-          className={`absolute top-4 right-4 z-20 px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer border ${
+          className={`absolute top-5 right-5 z-20 px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer border ${
             temaEscuro
-              ? "bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-500 shadow-md font-extrabold"
-              : "bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 border border-slate-700 backdrop-blur-sm"
+              ? "bg-[#C8A253] hover:bg-[#DFC07A] text-[#0E1A12] border-[#C8A253]"
+              : "bg-white/90 hover:bg-white text-[#141916] border-[#E5E1D8] shadow-xs"
           }`}
-          title={
-            temaEscuro
-              ? "Clique para voltar imediatamente ao Modo Claro Tradicional"
-              : "Ativar Modo Noturno Verde Militar"
-          }
+          title="Alternar tema visual"
         >
-          <span>{temaEscuro ? "☀️" : "🌙"}</span>
-          <span className="font-bold">{temaEscuro ? "☀️ Voltar ao Modo Claro" : "🌙 Verde Militar"}</span>
+          {temaEscuro ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+          <span>{temaEscuro ? "Modo Claro" : "Verde Floresta"}</span>
         </button>
       )}
 
-      {/* Background Decorativo Sutil Corporativo */}
-      <div className="absolute inset-0 bg-radial from-slate-800 to-slate-950 opacity-90 pointer-events-none" />
-      <div className="absolute -top-40 -right-40 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute -bottom-40 -left-40 w-96 h-96 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+      {/* PAINEL ESQUERDO ARQUITETÔNICO (IDENTIDADE JC BAUER) */}
+      <div className="hidden lg:flex lg:col-span-7 bg-[#0E1A12] text-white relative flex-col justify-between p-12 border-r border-[#1F3426] overflow-hidden">
+        {/* Malha arquitetônica sutil */}
+        <div
+          className="absolute inset-0 opacity-20 pointer-events-none"
+          style={{
+            backgroundImage:
+              "linear-gradient(to right, rgba(200,162,83,0.18) 1px, transparent 1px), linear-gradient(to bottom, rgba(200,162,83,0.18) 1px, transparent 1px)",
+            backgroundSize: "48px 48px",
+          }}
+        />
+        <div className="absolute -bottom-32 -left-32 w-[460px] h-[460px] bg-[#C8A253]/10 rounded-full blur-3xl pointer-events-none" />
 
-      <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200/80 shadow-2xl p-8 space-y-6 relative z-10">
-        {/* Cabeçalho Corporativo com Logotipo Oficial Dourado */}
-        <div className="flex flex-col items-center text-center">
-          <div className="bg-white p-3.5 rounded-2xl shadow-sm border border-amber-200/80 mb-3 flex items-center justify-center">
+        <div className="relative z-10 flex items-center gap-3.5">
+          <div className="bg-white p-2 rounded-xl border border-[#C8A253]/50 shadow-md">
             <img
               src="/logo.png"
               alt="JC Bauer Empreendimentos"
-              className="h-14 w-auto object-contain"
+              className="h-10 w-auto object-contain"
             />
           </div>
-          <h1 className="text-lg font-black text-slate-900 tracking-tight">
-            {companyName}
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Portal Integrado de Suprimentos & Gestão de Obras
-          </p>
-          <div className="mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-600 uppercase tracking-wider">
-            <span>🔒</span> Acesso Restrito e Autenticado
+          <div>
+            <div className="text-sm font-extrabold tracking-[0.18em] uppercase text-white">
+              {companyName}
+            </div>
+            <div className="text-[11px] text-[#DFC07A] font-semibold tracking-wider uppercase">
+              Engenharia • Suprimentos • Incorporação
+            </div>
           </div>
         </div>
 
-        {/* Mensagem de Erro de Autenticação */}
-        {erroLogin && (
-          <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs font-semibold text-red-800 flex items-start gap-2.5">
-            <span className="text-red-600 text-sm leading-none shrink-0 mt-0.5">⚠️</span>
-            <span className="leading-relaxed">{erroLogin}</span>
-          </div>
-        )}
+        <div className="relative z-10 max-w-xl space-y-6">
+          <div className="w-12 h-1 bg-[#C8A253] rounded-full" />
+          <h2 className="text-4xl font-extrabold tracking-tight leading-[1.15] text-[#FAF8F3]">
+            Controle absoluto de cada obra, da cotação à entrega das chaves.
+          </h2>
+          <p className="text-sm text-slate-300/90 leading-relaxed">
+            Plataforma corporativa integrada com equalização inteligente, portal de fornecedores, logística de canteiro e automações em tempo real.
+          </p>
 
-        {/* Formulário de Autenticação Seguro com Opção de Salvar Credenciais */}
-        <form onSubmit={onSubmit} method="POST" action="#" autoComplete="on" className="space-y-4 text-sm">
-          <div>
-            <label htmlFor="usuario_login" className="block text-xs font-bold text-slate-700 mb-1.5">
-              E-mail Corporativo ou Usuário
-            </label>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 text-sm">
-                👤
-              </span>
-              <input
-                required
-                id="usuario_login"
-                name="username"
-                type="text"
-                autoComplete="username"
-                value={loginInput}
-                onChange={(e) => setLoginInput(e.target.value)}
-                placeholder="ex: seu.email@jcbauer.com.br"
-                className="w-full pl-10 pr-3.5 py-2.5 bg-slate-50 hover:bg-slate-50/80 focus:bg-white border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900 rounded-xl text-slate-900 text-sm transition outline-none font-medium placeholder:text-slate-400"
-              />
+          <div className="grid grid-cols-3 gap-4 pt-4">
+            <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10">
+              <Building2 className="w-5 h-5 text-[#DFC07A] mb-2" />
+              <div className="text-xs font-bold text-white">Multiobra Real</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Canteiro e matriz sincronizados</div>
+            </div>
+            <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10">
+              <Zap className="w-5 h-5 text-[#DFC07A] mb-2" />
+              <div className="text-xs font-bold text-white">Piloto Automático</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">WhatsApp para OC em 1 clique</div>
+            </div>
+            <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/10">
+              <ShieldCheck className="w-5 h-5 text-[#DFC07A] mb-2" />
+              <div className="text-xs font-bold text-white">Alçada Executiva</div>
+              <div className="text-[11px] text-slate-400 mt-0.5">Governança e saving auditável</div>
             </div>
           </div>
+        </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="usuario_senha" className="block text-xs font-bold text-slate-700">
+        <div className="relative z-10 flex items-center justify-between text-[11px] text-slate-400 border-t border-white/10 pt-5">
+          <span>JC Bauer Empreendimentos • Plataforma Proprietária</span>
+          <span className="font-mono text-[#DFC07A]/80">v4.0 • Cloud Sync</span>
+        </div>
+      </div>
+
+      {/* PAINEL DIREITO: FORMULÁRIO DE ACESSO LIMPO */}
+      <div className="lg:col-span-5 bg-[#F4F2EE] dark:bg-[#0B140E] flex flex-col items-center justify-center p-6 sm:p-10 relative">
+        <div className="w-full max-w-md bg-white dark:bg-[#111D15] rounded-2xl border border-[#E5E1D8] dark:border-[#243A2B] shadow-architectural-lg p-8 space-y-6">
+          <div className="flex flex-col items-start">
+            <div className="lg:hidden bg-white p-2.5 rounded-xl border border-[#E5E1D8] mb-4">
+              <img
+                src="/logo.png"
+                alt="JC Bauer Empreendimentos"
+                className="h-10 w-auto object-contain"
+              />
+            </div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#F4F2EE] dark:bg-[#18291E] border border-[#E5E1D8] dark:border-[#294231] text-[10px] font-bold text-slate-600 dark:text-[#DFC07A] uppercase tracking-wider mb-3">
+              <Lock className="w-3 h-3" />
+              <span>Acesso Corporativo</span>
+            </div>
+            <h1 className="text-2xl font-extrabold text-[#141916] dark:text-white tracking-tight">
+              Entrar na Plataforma
+            </h1>
+            <p className="text-xs text-slate-500 mt-1">
+              Informe suas credenciais de suprimentos, engenharia ou diretoria.
+            </p>
+          </div>
+
+          {erroLogin && (
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-800 flex items-start gap-2.5">
+              <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span className="leading-relaxed">{erroLogin}</span>
+            </div>
+          )}
+
+          <form onSubmit={onSubmit} method="POST" action="#" autoComplete="on" className="space-y-4 text-sm">
+            <div>
+              <label htmlFor="usuario_login" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                E-mail Corporativo ou Usuário
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  required
+                  id="usuario_login"
+                  name="username"
+                  type="text"
+                  autoComplete="username"
+                  value={loginInput}
+                  onChange={(e) => setLoginInput(e.target.value)}
+                  placeholder="seu.email@jcbauer.com.br"
+                  className="w-full pl-10 pr-3.5 py-2.5 bg-[#FAF9F6] focus:bg-white border border-[#D8D2C5] focus:border-[#0E1A12] rounded-xl text-slate-900 text-sm transition outline-none font-medium placeholder:text-slate-400"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label htmlFor="usuario_senha" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
                 Senha de Acesso
               </label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <input
+                  required
+                  id="usuario_senha"
+                  name="password"
+                  type={mostrarSenha ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={senhaInput}
+                  onChange={(e) => setSenhaInput(e.target.value)}
+                  placeholder="Digite sua senha"
+                  className="w-full pl-10 pr-10 py-2.5 bg-[#FAF9F6] focus:bg-white border border-[#D8D2C5] focus:border-[#0E1A12] rounded-xl text-slate-900 text-sm transition outline-none font-medium placeholder:text-slate-400"
+                />
+                <button
+                  type="button"
+                  onClick={() => setMostrarSenha(!mostrarSenha)}
+                  className="absolute inset-y-0 right-0 pr-3.5 flex items-center text-slate-400 hover:text-slate-700 transition cursor-pointer"
+                  title={mostrarSenha ? "Ocultar senha" : "Exibir senha"}
+                >
+                  {mostrarSenha ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400 text-sm">
-                🔑
-              </span>
-              <input
-                required
-                id="usuario_senha"
-                name="password"
-                type={mostrarSenha ? "text" : "password"}
-                autoComplete="current-password"
-                value={senhaInput}
-                onChange={(e) => setSenhaInput(e.target.value)}
-                placeholder="Digite sua senha de acesso"
-                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 hover:bg-slate-50/80 focus:bg-white border border-slate-300 focus:border-slate-900 focus:ring-1 focus:ring-slate-900 rounded-xl text-slate-900 text-sm transition outline-none font-medium placeholder:text-slate-400"
-              />
-              <button
-                type="button"
-                onClick={() => setMostrarSenha(!mostrarSenha)}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-400 hover:text-slate-600 text-xs transition cursor-pointer"
-                title={mostrarSenha ? "Ocultar senha" : "Exibir senha"}
-              >
-                {mostrarSenha ? "🙈" : "👁️"}
-              </button>
-            </div>
-          </div>
 
-          {/* Opção: Salvar dados de acesso e permanecer conectado */}
-          <div className="flex items-center justify-between pt-0.5 pb-1">
-            <label className="flex items-center gap-2.5 cursor-pointer select-none group">
-              <input
-                type="checkbox"
-                checked={lembrarConectado}
-                onChange={(e) => setLembrarConectado(e.target.checked)}
-                className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 focus:ring-offset-0 cursor-pointer accent-emerald-700"
-              />
-              <span className="text-xs font-semibold text-slate-700 group-hover:text-slate-900 transition flex items-center gap-1.5">
-                <span>Salvar dados e permanecer conectado</span>
-                <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                  Lembrar
+            <div className="flex items-center justify-between pt-0.5 pb-1">
+              <label className="flex items-center gap-2.5 cursor-pointer select-none group">
+                <input
+                  type="checkbox"
+                  checked={lembrarConectado}
+                  onChange={(e) => setLembrarConectado(e.target.checked)}
+                  className="w-4 h-4 rounded border-slate-300 text-emerald-700 focus:ring-emerald-600 cursor-pointer accent-[#0E1A12]"
+                />
+                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Permanecer conectado neste dispositivo
                 </span>
-              </span>
-            </label>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full mt-2 py-3 px-4 rounded-xl bg-[#0E1A12] hover:bg-[#192F20] text-[#DFC07A] border border-[#C8A253]/40 text-xs font-extrabold uppercase tracking-wider transition flex items-center justify-center gap-2 shadow-md cursor-pointer"
+            >
+              <span>Acessar Sistema</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+
+          <div className="pt-4 border-t border-[#E5E1D8] dark:border-[#213527] text-center">
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              Ambiente monitorado • Construtora JC Bauer
+            </p>
           </div>
-
-          <button
-            type="submit"
-            className="w-full mt-2 py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white text-xs font-bold transition flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-          >
-            <span>Entrar no Sistema</span>
-            <span>➔</span>
-          </button>
-        </form>
-
-        {/* Rodapé e Aviso de Segurança */}
-        <div className="pt-4 border-t border-slate-200 text-center space-y-1.5">
-          <p className="text-[11px] text-slate-500 font-medium">
-            Ambiente Seguro • Construtora JC Bauer
-          </p>
-          <p className="text-[10px] text-slate-400 leading-normal">
-            Acesso monitorado e restrito aos colaboradores autorizados. Suas credenciais são salvas com segurança no seu dispositivo.
-          </p>
         </div>
       </div>
     </div>

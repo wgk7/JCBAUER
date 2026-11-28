@@ -82,6 +82,10 @@ export interface Obra {
   telefoneAlmoxarife?: string;
   telefoneDiretor?: string;
   grupoWhatsapp?: string;
+  fotoCapa?: string;
+  etapaAtual?: string;
+  progressoFisico?: number;
+  previsaoEntrega?: string;
 }
 
 export interface DadosNotificacaoCargaWhatsApp {

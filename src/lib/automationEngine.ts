@@ -1,0 +1,466 @@
+// src/lib/automationEngine.ts
+// Motor de Automação 100% Gratuito e Local — JC BAUER Suprimentos & Obras
+// Zero custo de API externa: roda nativamente no navegador com regras inteligentes de construção civil.
+
+import type {
+  Obra,
+  FornecedorCadastro,
+  OrdemCompra,
+  ItemEstoque,
+  SolicitacaoCompra,
+  UrgenciaPedido,
+} from "../types/jcBauer";
+
+export const AUTOPILOT_CONFIG_KEY = "jc_bauer_autopilot_config_v1";
+export const AUTOPILOT_LOGS_KEY = "jc_bauer_autopilot_logs_v1";
+
+export interface AutopilotConfig {
+  /** Cria mapa de cotação automaticamente ao receber ou converter pedido */
+  autoMontarCotacao: boolean;
+  /** Seleciona automaticamente os Top 3 fornecedores da categoria na cotação */
+  autoSelecionarFornecedores: boolean;
+  /** Detecta itens abaixo do estoque mínimo e sugere/gera SC de reposição */
+  autoReposicaoEstoque: boolean;
+  /** Dispara notificações nativas gratuitas do Windows/Android/Navegador em tempo real */
+  autoNotificacoesDesktop: boolean;
+  /** Preenche preço de referência automático com base no histórico de OCs */
+  autoPrecoHistorico: boolean;
+}
+
+export const DEFAULT_AUTOPILOT_CONFIG: AutopilotConfig = {
+  autoMontarCotacao: true,
+  autoSelecionarFornecedores: true,
+  autoReposicaoEstoque: true,
+  autoNotificacoesDesktop: true,
+  autoPrecoHistorico: true,
+};
+
+export interface AutopilotLogEntry {
+  id: string;
+  dataHora: string;
+  tipo:
+    | "WHATSAPP_PARSER"
+    | "AUTO_COTACAO"
+    | "AUTO_REPOSICAO"
+    | "NOTIFICACAO_LIVE"
+    | "AUTO_FORNECEDORES";
+  titulo: string;
+  detalhe: string;
+}
+
+export interface ItemExtraidoWhatsApp {
+  id: string;
+  descricao: string;
+  quantidade: number;
+  unidade: string;
+  categoriaInferida: string;
+  precoReferenciaHistorico: number;
+  origemPreco?: string;
+}
+
+export interface ResultadoParseWhatsApp {
+  obraIdDetectada: string;
+  obraNomeDetectada: string;
+  urgenciaDetectada: UrgenciaPedido;
+  categoriaPrincipal: string;
+  solicitanteDetectado?: string;
+  itens: ItemExtraidoWhatsApp[];
+}
+
+export function carregarAutopilotConfig(): AutopilotConfig {
+  if (typeof window === "undefined") return DEFAULT_AUTOPILOT_CONFIG;
+  try {
+    const raw = window.localStorage.getItem(AUTOPILOT_CONFIG_KEY);
+    if (!raw) return DEFAULT_AUTOPILOT_CONFIG;
+    return { ...DEFAULT_AUTOPILOT_CONFIG, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_AUTOPILOT_CONFIG;
+  }
+}
+
+export function salvarAutopilotConfig(cfg: AutopilotConfig): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(AUTOPILOT_CONFIG_KEY, JSON.stringify(cfg));
+  } catch {}
+}
+
+export function carregarAutopilotLogs(): AutopilotLogEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(AUTOPILOT_LOGS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function registrarAutopilotLog(
+  tipo: AutopilotLogEntry["tipo"],
+  titulo: string,
+  detalhe: string
+): AutopilotLogEntry[] {
+  const atual = carregarAutopilotLogs();
+  const agora =
+    new Date().toLocaleDateString("pt-BR") +
+    " " +
+    new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+
+  const novo: AutopilotLogEntry = {
+    id: `auto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    dataHora: agora,
+    tipo,
+    titulo,
+    detalhe,
+  };
+
+  const atualizado = [novo, ...atual].slice(0, 60);
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(AUTOPILOT_LOGS_KEY, JSON.stringify(atualizado));
+    } catch {}
+  }
+  return atualizado;
+}
+
+/* ========================================================================= */
+/* 1. NORMALIZAÇÃO E INFERÊNCIA DE CATEGORIA DA CONSTRUÇÃO CIVIL             */
+/* ========================================================================= */
+
+function normalizarTexto(str: string): string {
+  return (str || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim();
+}
+
+export function inferirCategoriaConstrucao(descricao: string): string {
+  const t = normalizarTexto(descricao);
+  if (/(aco|ferro|vergalh|malha|arame|concreto|estaca|trelica|prego|estribo)/.test(t)) {
+    return "Estrutura (Aço & Concreto)";
+  }
+  if (/(cimento|argamassa|cal|tijolo|bloco|areia|brita|pedra|rejunte|gesso)/.test(t)) {
+    return "Alvenaria & Vedações";
+  }
+  if (/(tubo|cano|joelho|luva|registro|valvula|caixa d|ralo|sifao|pvc|esgoto|agua|tigre|amanco)/.test(t)) {
+    return "Instalações Hidrossanitárias";
+  }
+  if (/(cabo|fio|disjuntor|eletroduto|tomada|interruptor|quadro|lampada|led|fita isolante|conduite)/.test(t)) {
+    return "Instalações Elétricas & Dados";
+  }
+  if (/(porcelanato|piso|revestimento|azulejo|vaso|bacia|torneira|chuveiro|cuba|pia|granito|marmore|rodape)/.test(t)) {
+    return "Revestimentos, Louças & Metais";
+  }
+  if (/(tinta|massa corrida|selador|verniz|textura|rolo de pintura|pincel|lixa|solvente|suvinil|coral)/.test(t)) {
+    return "Pintura & Texturas";
+  }
+  if (/(manta|impermeab|vedacit|viapol|sika|bianco|silicone|pu40)/.test(t)) {
+    return "Impermeabilização & Isolamento";
+  }
+  if (/(vidro|esquadria|janela|porta|fechadura|dobradica|aluminio|box)/.test(t)) {
+    return "Esquadrias & Fachadas de Vidro";
+  }
+  if (/(epi|capacete|bota|luva de vaqueta|oculos|cinto|disco|broca|serra|martelo|pa|enxada|betoneira|andaime)/.test(t)) {
+    return "EPIs, Ferramentas & Canteiro";
+  }
+  return "Alvenaria & Vedações";
+}
+
+/* ========================================================================= */
+/* 2. BUSCA AUTOMÁTICA DE PREÇO HISTÓRICO (ÚLTIMA COMPRA / ESTOQUE)          */
+/* ========================================================================= */
+
+export function buscarPrecoReferenciaHistorico(
+  descricao: string,
+  ordens: OrdemCompra[],
+  estoque: ItemEstoque[]
+): { preco: number; origem?: string } {
+  const alvo = normalizarTexto(descricao);
+  if (alvo.length < 3) return { preco: 0 };
+
+  const palavrasChave = alvo.split(/\s+/).filter((p) => p.length >= 3);
+  if (palavrasChave.length === 0) return { preco: 0 };
+
+  // 1. Procura nas Ordens de Compra (mais recentes primeiro)
+  for (const oc of ordens || []) {
+    for (const it of oc.itens || []) {
+      const descNorm = normalizarTexto(it.descricao);
+      const matches = palavrasChave.filter((p) => descNorm.includes(p)).length;
+      if (matches >= Math.min(2, palavrasChave.length) && (it.precoUnitario || 0) > 0) {
+        return {
+          preco: Number(it.precoUnitario) || 0,
+          origem: `Última OC ${oc.numeroOc} (${oc.fornecedorNome})`,
+        };
+      }
+    }
+  }
+
+  // 2. Fallback no Estoque / Almoxarifado
+  for (const est of estoque || []) {
+    const descNorm = normalizarTexto(est.descricao);
+    const matches = palavrasChave.filter((p) => descNorm.includes(p)).length;
+    if (matches >= Math.min(2, palavrasChave.length) && (est.custoMedio || 0) > 0) {
+      return {
+        preco: Number(est.custoMedio) || 0,
+        origem: `Custo Médio Almoxarifado (${est.codigo})`,
+      };
+    }
+  }
+
+  return { preco: 0 };
+}
+
+/* ========================================================================= */
+/* 3. CONVERSOR GRATUITO DE MENSAGEM DE WHATSAPP -> PEDIDO / COTAÇÃO         */
+/* ========================================================================= */
+
+const UNIDADES_MAP: Record<string, string> = {
+  saco: "sc",
+  sacos: "sc",
+  sc: "sc",
+  barra: "br",
+  barras: "br",
+  br: "br",
+  rolo: "rl",
+  rolos: "rl",
+  rl: "rl",
+  caixa: "cx",
+  caixas: "cx",
+  cx: "cx",
+  metro: "m",
+  metros: "m",
+  mt: "m",
+  mts: "m",
+  m: "m",
+  m2: "m²",
+  "m²": "m²",
+  m3: "m³",
+  "m³": "m³",
+  kg: "kg",
+  quilo: "kg",
+  quilos: "kg",
+  kilo: "kg",
+  kilos: "kg",
+  ton: "t",
+  tonelada: "t",
+  toneladas: "t",
+  lata: "lt",
+  latas: "lt",
+  litro: "L",
+  litros: "L",
+  l: "L",
+  galao: "gl",
+  galoes: "gl",
+  gl: "gl",
+  balde: "bd",
+  baldes: "bd",
+  peca: "pç",
+  pecas: "pç",
+  pc: "pç",
+  "pç": "pç",
+  un: "un",
+  und: "un",
+  unid: "un",
+  unidade: "un",
+  unidades: "un",
+  tubo: "tb",
+  tubos: "tb",
+  tb: "tb",
+  par: "par",
+  pares: "par",
+  kit: "kit",
+  kits: "kit",
+  fardo: "fd",
+  fardos: "fd",
+  cento: "ct",
+  milheiro: "mil",
+  milheiros: "mil",
+};
+
+export function extrairPedidoDeTextoWhatsApp(
+  textoBruto: string,
+  obras: Obra[],
+  ordens: OrdemCompra[],
+  estoque: ItemEstoque[]
+): ResultadoParseWhatsApp {
+  const texto = (textoBruto || "").trim();
+  const norm = normalizarTexto(texto);
+
+  // 1. Detecta Urgência
+  let urgenciaDetectada: UrgenciaPedido = "Normal";
+  if (/(obra parada|paralisad|emergenc|agora|pra hoje|para hoje|critico|crítico)/.test(norm)) {
+    urgenciaDetectada = "Crítica - Obra Parada";
+  } else if (/(urgente|urgencia|amanha|rapido|prioridade|pressa)/.test(norm)) {
+    urgenciaDetectada = "Alta";
+  }
+
+  // 2. Detecta Obra mencionada
+  let obraIdDetectada = obras[0]?.id || "";
+  let obraNomeDetectada = obras[0]?.nome || "Obra Principal";
+  for (const ob of obras || []) {
+    const nomeNorm = normalizarTexto(ob.nome);
+    const siglaNorm = normalizarTexto(ob.sigla);
+    if (
+      (nomeNorm.length >= 3 && norm.includes(nomeNorm)) ||
+      (siglaNorm.length >= 2 && new RegExp(`\\b${siglaNorm}\\b`, "i").test(norm))
+    ) {
+      obraIdDetectada = ob.id;
+      obraNomeDetectada = ob.nome;
+      break;
+    }
+  }
+
+  // 3. Quebra em fragmentos (linhas, ponto-e-vírgula, vírgulas ou " e " antes de número)
+  const fragmentos = texto
+    .replace(/\r/g, "\n")
+    .split(/\n|;|,(?=\s*\d)|\be\s+(?=\d)/gi)
+    .map((f) => f.replace(/^[\s•\-–—*✅📦🔹▪️]+/, "").trim())
+    .filter((f) => f.length >= 3);
+
+  const itens: ItemExtraidoWhatsApp[] = [];
+  const regexItem =
+    /(?:preciso\s+de|manda|enviar|pedir|quero|solicito|favor\s+cotar|cotar)?\s*(\d+(?:[.,]\d+)?)\s*(sacos?|sc|barras?|br|rolos?|rl|caixas?|cx|metros?|mts?|m2|m²|m3|m³|m|kg|quilos?|kilos?|toneladas?|ton|latas?|litros?|l|gal[oõ]es?|galao|gl|baldes?|pe[çc]as?|p[çc]|unidades?|unid\.?|und\.?|un|tubos?|tb|pares?|par|kits?|fardos?|centos?|milheiros?)?\s*(?:de\s+|do\s+|da\s+)?(.+)/i;
+
+  fragmentos.forEach((frag, idx) => {
+    // Ignora cabeçalhos puros de saudação ou só nome da obra
+    const fragNorm = normalizarTexto(frag);
+    if (/^(bom dia|boa tarde|boa noite|ola|oi|pessoal|turma|obra\s*:|urgente!?)$/.test(fragNorm)) {
+      return;
+    }
+
+    const match = frag.match(regexItem);
+    if (match) {
+      const qtd = parseFloat(match[1].replace(",", ".")) || 1;
+      const undRaw = normalizarTexto(match[2] || "");
+      const unidade = UNIDADES_MAP[undRaw.replace(/\./g, "")] || "un";
+      let descricao = (match[3] || "")
+        .replace(/\b(pra|para)\s+(obra|amanha|hoje|quinta|sexta|segunda|terca|quarta).*$/i, "")
+        .replace(/\b(urgente|obrigado|valeu|por favor|pfv|att)\b.*$/i, "")
+        .replace(/[.,;:\-]+$/, "")
+        .trim();
+
+      if (descricao.length < 2) return;
+      // Capitaliza primeira letra
+      descricao = descricao.charAt(0).toUpperCase() + descricao.slice(1);
+
+      const cat = inferirCategoriaConstrucao(descricao);
+      const hist = buscarPrecoReferenciaHistorico(descricao, ordens, estoque);
+
+      itens.push({
+        id: `wpp-it-${Date.now()}-${idx}`,
+        descricao,
+        quantidade: qtd,
+        unidade,
+        categoriaInferida: cat,
+        precoReferenciaHistorico: hist.preco,
+        origemPreco: hist.origem,
+      });
+    }
+  });
+
+  // Define categoria principal pelo item mais frequente
+  const contagemCat: Record<string, number> = {};
+  for (const it of itens) {
+    contagemCat[it.categoriaInferida] = (contagemCat[it.categoriaInferida] || 0) + 1;
+  }
+  const categoriaPrincipal =
+    Object.entries(contagemCat).sort((a, b) => b[1] - a[1])[0]?.[0] ||
+    "Alvenaria & Vedações";
+
+  return {
+    obraIdDetectada,
+    obraNomeDetectada,
+    urgenciaDetectada,
+    categoriaPrincipal,
+    itens,
+  };
+}
+
+/* ========================================================================= */
+/* 4. SELEÇÃO AUTOMÁTICA DE TOP 3 FORNECEDORES POR CATEGORIA                 */
+/* ========================================================================= */
+
+export function selecionarTopFornecedoresParaCategoria(
+  categoria: string,
+  fornecedores: FornecedorCadastro[],
+  limite = 3
+): FornecedorCadastro[] {
+  if (!Array.isArray(fornecedores) || fornecedores.length === 0) return [];
+  const catNorm = normalizarTexto(categoria);
+  const palavrasCat = catNorm.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+
+  const ranqueados = fornecedores.map((f) => {
+    let score = 0;
+    const fCat = normalizarTexto(f.categoriaPrincipal);
+    const fEsp = (f.especialidades || []).map(normalizarTexto).join(" ");
+
+    if (fCat === catNorm) score += 100;
+    for (const p of palavrasCat) {
+      if (fCat.includes(p)) score += 30;
+      if (fEsp.includes(p)) score += 20;
+    }
+    if (f.whatsapp || f.telefone) score += 10;
+    return { f, score };
+  });
+
+  ranqueados.sort((a, b) => b.score - a.score);
+  return ranqueados.slice(0, limite).map((r) => r.f);
+}
+
+/* ========================================================================= */
+/* 5. DETECTOR AUTOMÁTICO DE REPOSIÇÃO DE ESTOQUE CRÍTICO                    */
+/* ========================================================================= */
+
+export function detectarItensReposicaoAutomatica(
+  estoque: ItemEstoque[],
+  solicitacoes: SolicitacaoCompra[]
+): ItemEstoque[] {
+  if (!Array.isArray(estoque)) return [];
+  const descricoesJaSolicitadas = new Set(
+    (solicitacoes || [])
+      .filter((s) => s.status !== "Entregue na Obra" && s.status !== "Não Aprovada / Recusada")
+      .flatMap((s) => (s.itens || []).map((i) => normalizarTexto(i.descricao)))
+  );
+
+  return estoque.filter((it) => {
+    const limite = Math.max(Number(it.estoqueMinimo) || 0, Number(it.pontoReposicao) || 0);
+    if (limite <= 0) return false;
+    const saldo = Number(it.saldoAtual) || 0;
+    if (saldo > limite) return false;
+    return !descricoesJaSolicitadas.has(normalizarTexto(it.descricao));
+  });
+}
+
+/* ========================================================================= */
+/* 6. NOTIFICAÇÕES NATIVAS GRATUITAS (WINDOWS / MAC / ANDROID / CHROME)      */
+/* ========================================================================= */
+
+export async function solicitarPermissaoNotificacaoNativa(): Promise<NotificationPermission | "unsupported"> {
+  if (typeof window === "undefined" || !("Notification" in window)) {
+    return "unsupported";
+  }
+  if (Notification.permission === "granted") return "granted";
+  if (Notification.permission === "denied") return "denied";
+  try {
+    return await Notification.requestPermission();
+  } catch {
+    return "default";
+  }
+}
+
+export function dispararNotificacaoNativa(titulo: string, corpo: string): boolean {
+  if (typeof window === "undefined" || !("Notification" in window)) return false;
+  if (Notification.permission !== "granted") return false;
+  try {
+    new Notification(`JC BAUER • ${titulo}`, {
+      body: corpo,
+      icon: "/logo.png",
+      badge: "/logo.png",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
