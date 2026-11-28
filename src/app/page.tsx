@@ -11335,8 +11335,8 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
       {/* MENU LATERAL DESLIZANTE (DRAWER) - LIBERA 100% DA LARGURA DA TELA */}
       {/* ================================================================= */}
       <aside
-        className={`no-print fixed lg:static top-0 bottom-0 left-0 z-50 w-64 xl:w-72 shrink-0 bg-[#0E1A12] text-white flex flex-col justify-between h-full shadow-2xl lg:shadow-none border-r border-[#213628] transition-transform duration-300 ease-in-out ${
-          menuLateralAberto ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+        className={`no-print fixed top-0 bottom-0 left-0 z-50 w-72 bg-[#0E1A12] text-white flex flex-col justify-between h-full shadow-2xl border-r border-[#213628] transition-transform duration-300 ease-in-out ${
+          menuLateralAberto ? "translate-x-0" : "-translate-x-full"
         }`}
       >
         <div>
@@ -11363,7 +11363,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
             <button
               type="button"
               onClick={() => setMenuLateralAberto(false)}
-              className="lg:hidden p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition cursor-pointer shrink-0"
+              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition cursor-pointer shrink-0"
               title="Fechar menu lateral"
             >
               <X className="w-4 h-4" />
@@ -11594,7 +11594,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
             <button
               type="button"
               onClick={() => setMenuLateralAberto((prev) => !prev)}
-              className="lg:hidden px-3 py-1.5 rounded-xl bg-[#0E1A12] hover:bg-[#192F20] text-white flex items-center gap-2 text-xs font-bold transition shadow-xs border border-[#C8A253]/30 cursor-pointer shrink-0"
+              className="px-3 py-1.5 rounded-xl bg-[#0E1A12] hover:bg-[#192F20] text-white flex items-center gap-2 text-xs font-bold transition shadow-xs border border-[#C8A253]/30 cursor-pointer shrink-0"
               title="Abrir / Fechar Menu Lateral de Navegação"
             >
               <Menu className="w-4 h-4 text-[#DFC07A]" />
