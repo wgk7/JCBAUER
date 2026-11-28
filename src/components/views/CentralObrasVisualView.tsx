@@ -21,7 +21,10 @@ import {
   KeyRound,
   BarChart3,
   Eye,
+  AlertTriangle,
+  MessageCircle,
 } from "lucide-react";
+import type { AlertaRadarAtraso } from "../../lib/automationEngine";
 import type {
   Obra,
   SolicitacaoCompra,
@@ -96,6 +99,7 @@ export interface CentralObrasVisualViewProps {
   onAbrirOnePager: () => void;
   onNavegarAba: (tab: TabId) => void;
   onVisualizarOrdem: (oc: OrdemCompra) => void;
+  alertasRadar?: AlertaRadarAtraso[];
 }
 
 export const CentralObrasVisualView = React.memo(function CentralObrasVisualView({
@@ -115,6 +119,7 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
   onAbrirOnePager,
   onNavegarAba,
   onVisualizarOrdem,
+  alertasRadar = [],
 }: CentralObrasVisualViewProps) {
   const [subAbaObra, setSubAbaObra] = useState<"disciplinas" | "compras" | "estoque">("disciplinas");
   const [mostrarTodasDisciplinas, setMostrarTodasDisciplinas] = useState<boolean>(false);
@@ -678,6 +683,89 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
           </div>
         </div>
       </div>
+
+      {/* RADAR AUTOMÁTICO DE ATRASOS & COBRANÇA 1-CLIQUE (100% GRÁTIS) */}
+      {alertasRadar.length > 0 && (
+        <div className="bg-white dark:bg-[#111D15] rounded-2xl border border-rose-200/90 dark:border-rose-900/60 p-4 sm:p-5 shadow-architectural space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-rose-50 dark:bg-rose-950/70 border border-rose-200 dark:border-rose-800/60 flex items-center justify-center text-rose-600 dark:text-rose-400">
+                <AlertTriangle className="w-4 h-4" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-extrabold text-[#141916] dark:text-white">
+                    Atenção Hoje • Radar Automático de Atrasos
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 text-[10px] font-extrabold">
+                    {alertasRadar.length} pendência(s)
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Entregas vencidas, OCs em atraso ou cotações paradas — cobre o fornecedor no WhatsApp em 1 clique.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {alertasRadar.slice(0, 6).map((al) => {
+              const waUrl = al.telefoneLimpo
+                ? `https://wa.me/${al.telefoneLimpo}?text=${encodeURIComponent(al.mensagemWhatsApp)}`
+                : `https://wa.me/?text=${encodeURIComponent(al.mensagemWhatsApp)}`;
+              return (
+                <div
+                  key={al.id}
+                  className="p-3.5 rounded-xl bg-[#FAF9F6] dark:bg-[#16241A] border border-[#E5E1D8] dark:border-[#243B2B] flex flex-col justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                          al.severidade === "critica"
+                            ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                            : al.severidade === "alta"
+                            ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                            : "bg-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {al.tipo === "PACOTE_ENTREGA_ATRASADO"
+                          ? "Entrega Vencida"
+                          : al.tipo === "OC_ATRASADA"
+                          ? "OC Atrasada"
+                          : "Cotação Parada"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onNavegarAba(al.acaoDestinoAba)}
+                        className="text-[11px] font-bold text-[#9E7B34] hover:underline cursor-pointer"
+                      >
+                        Abrir →
+                      </button>
+                    </div>
+                    <div className="text-xs font-extrabold text-[#141916] dark:text-white truncate" title={al.titulo}>
+                      {al.titulo}
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5 truncate" title={al.subtitulo}>
+                      {al.subtitulo}
+                    </div>
+                  </div>
+
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-2xs"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5" />
+                    <span>Cobrar no WhatsApp</span>
+                  </a>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* GALERIA DE CARDS CINEMATOGRÁFICOS DAS OBRAS (COM FOTO REAL) */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">

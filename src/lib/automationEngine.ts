@@ -9,6 +9,8 @@ import type {
   ItemEstoque,
   SolicitacaoCompra,
   UrgenciaPedido,
+  ProcessoCotacao,
+  CronogramaEntregaEmpreendimento,
 } from "../types/jcBauer";
 
 export const AUTOPILOT_CONFIG_KEY = "jc_bauer_autopilot_config_v1";
@@ -463,4 +465,177 @@ export function dispararNotificacaoNativa(titulo: string, corpo: string): boolea
   } catch {
     return false;
   }
+}
+
+/* ========================================================================= */
+/* 7. RADAR AUTOMÁTICO DE ATRASOS & COBRANÇA 1-CLIQUE VIA WHATSAPP (GRÁTIS)  */
+/* ========================================================================= */
+
+export interface AlertaRadarAtraso {
+  id: string;
+  tipo: "PACOTE_ENTREGA_ATRASADO" | "OC_ATRASADA" | "COTACAO_PARADA";
+  severidade: "critica" | "alta" | "media";
+  obraId: string;
+  obraNome: string;
+  titulo: string;
+  subtitulo: string;
+  diasAtraso: number;
+  fornecedorNome?: string;
+  telefoneLimpo?: string;
+  mensagemWhatsApp: string;
+  acaoDestinoAba: "EntregaObra" | "Ordens" | "Cotacoes";
+}
+
+function limparTelefoneBR(tel?: string): string {
+  const digits = (tel || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("55") && digits.length >= 12) return digits;
+  if (digits.length >= 10) return `55${digits}`;
+  return digits;
+}
+
+function parseDataFlexivel(dataStr?: string): Date | null {
+  if (!dataStr) return null;
+  const s = dataStr.trim();
+  // ISO YYYY-MM-DD
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+    const d = new Date(s.slice(0, 10) + "T00:00:00");
+    return isNaN(d.getTime()) ? null : d;
+  }
+  // BR DD/MM/YYYY
+  const m = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (m) {
+    const d = new Date(`${m[3]}-${m[2]}-${m[1]}T00:00:00`);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
+export function gerarRadarAtrasos(params: {
+  cronogramasEntrega: Record<string, CronogramaEntregaEmpreendimento>;
+  ordens: OrdemCompra[];
+  processosCotacoes: ProcessoCotacao[];
+  fornecedores: FornecedorCadastro[];
+  obraFiltro?: string;
+  companyName?: string;
+}): AlertaRadarAtraso[] {
+  const {
+    cronogramasEntrega,
+    ordens,
+    processosCotacoes,
+    fornecedores,
+    obraFiltro = "ALL",
+    companyName = "JC Bauer Empreendimentos",
+  } = params;
+
+  const alertas: AlertaRadarAtraso[] = [];
+  const hoje = new Date();
+  hoje.setHours(0, 0, 0, 0);
+
+  const encontrarTelFornecedor = (nome?: string, telDireto?: string): string => {
+    if (telDireto && limparTelefoneBR(telDireto)) return limparTelefoneBR(telDireto);
+    if (!nome) return "";
+    const nNorm = normalizarTexto(nome);
+    const achado = (fornecedores || []).find(
+      (f) => normalizarTexto(f.empresa) === nNorm || normalizarTexto(f.empresa).includes(nNorm)
+    );
+    return limparTelefoneBR(achado?.whatsapp || achado?.telefone);
+  };
+
+  // 1. Pacotes de Entrega do Empreendimento vencidos ou em atraso
+  Object.values(cronogramasEntrega || {}).forEach((crono) => {
+    if (!crono) return;
+    if (obraFiltro !== "ALL" && crono.obraId !== obraFiltro) return;
+
+    (crono.pacotes || []).forEach((pac) => {
+      if (pac.status === "Instalado" || pac.status === "Entregue") return;
+      const dtLim = parseDataFlexivel(pac.dataLimiteConclusao);
+      const diasAtraso = dtLim
+        ? Math.floor((hoje.getTime() - dtLim.getTime()) / (1000 * 60 * 60 * 24))
+        : 0;
+
+      if (pac.status === "Atrasado" || diasAtraso > 0) {
+        const diasLabel = diasAtraso > 0 ? `${diasAtraso} dia(s) em atraso` : "Marcado como atrasado";
+        const tel = encontrarTelFornecedor(pac.fornecedorNome, pac.fornecedorTelefone);
+        alertas.push({
+          id: `radar-pac-${pac.id}`,
+          tipo: "PACOTE_ENTREGA_ATRASADO",
+          severidade: diasAtraso >= 5 ? "critica" : "alta",
+          obraId: crono.obraId,
+          obraNome: crono.obraNome,
+          titulo: pac.nomeMaterial,
+          subtitulo: `${crono.obraNome} • ${pac.fornecedorNome || "Fornecedor a confirmar"} • ${diasLabel}`,
+          diasAtraso: Math.max(1, diasAtraso),
+          fornecedorNome: pac.fornecedorNome,
+          telefoneLimpo: tel,
+          mensagemWhatsApp: `Olá! Aqui é da *${companyName}*. Estamos acompanhando a entrega/instalação de *${pac.nomeMaterial}* para a obra *${crono.obraNome}* (prazo limite: ${pac.dataLimiteConclusao}). Consegue nos atualizar a previsão exata hoje?`,
+          acaoDestinoAba: "EntregaObra",
+        });
+      }
+    });
+  });
+
+  // 2. Ordens de Compra com data prevista vencida e ainda não entregues
+  (ordens || []).forEach((oc) => {
+    if (obraFiltro !== "ALL" && oc.obraId !== obraFiltro) return;
+    const statusLower = String(oc.status || "").toLowerCase();
+    if (statusLower.includes("entregue")) return;
+
+    const dtPrev = parseDataFlexivel(oc.dataPrevistaEntrega);
+    if (!dtPrev) return;
+    const diasAtraso = Math.floor((hoje.getTime() - dtPrev.getTime()) / (1000 * 60 * 60 * 24));
+    if (diasAtraso > 0) {
+      const tel = encontrarTelFornecedor(oc.fornecedorNome, oc.whatsapp);
+      alertas.push({
+        id: `radar-oc-${oc.id}`,
+        tipo: "OC_ATRASADA",
+        severidade: diasAtraso >= 3 ? "critica" : "alta",
+        obraId: oc.obraId,
+        obraNome: oc.obraNome,
+        titulo: `${oc.numeroOc} • ${oc.fornecedorNome}`,
+        subtitulo: `${oc.obraNome} • Previsto ${oc.dataPrevistaEntrega} (${diasAtraso}d atraso)`,
+        diasAtraso,
+        fornecedorNome: oc.fornecedorNome,
+        telefoneLimpo: tel,
+        mensagemWhatsApp: `Olá ${oc.vendedorNome || ""}! Aqui é da *${companyName}*. A Ordem de Compra *${oc.numeroOc}* para a obra *${oc.obraNome}* tinha entrega prevista para ${oc.dataPrevistaEntrega}. Pode confirmar o status do envio/carregamento?`,
+        acaoDestinoAba: "Ordens",
+      });
+    }
+  });
+
+  // 3. Cotações abertas aguardando fornecedores com itens lançados
+  (processosCotacoes || []).forEach((cot) => {
+    if (obraFiltro !== "ALL" && cot.obraId !== obraFiltro) return;
+    if (cot.status !== "Aguardando Fornecedores") return;
+    if (!Array.isArray(cot.itens) || cot.itens.length === 0) return;
+
+    const dtCriacao = parseDataFlexivel(cot.dataCriacao);
+    const diasParada = dtCriacao
+      ? Math.floor((hoje.getTime() - dtCriacao.getTime()) / (1000 * 60 * 60 * 24))
+      : 0;
+
+    if (diasParada >= 2) {
+      const primeiroForn = cot.fornecedores?.find((f) => f?.nome && f.nome.trim() !== "");
+      const tel = encontrarTelFornecedor(primeiroForn?.nome, primeiroForn?.telefone);
+      alertas.push({
+        id: `radar-cot-${cot.id}`,
+        tipo: "COTACAO_PARADA",
+        severidade: "media",
+        obraId: cot.obraId,
+        obraNome: cot.obraNome,
+        titulo: `${cot.codigo} • ${cot.titulo}`,
+        subtitulo: `${cot.obraNome} • ${cot.itens.length} itens • Aberta há ${diasParada} dia(s)`,
+        diasAtraso: diasParada,
+        fornecedorNome: primeiroForn?.nome,
+        telefoneLimpo: tel,
+        mensagemWhatsApp: `Olá! Aqui é da *${companyName}*. Passando para confirmar se conseguiram enviar o orçamento da cotação *${cot.codigo} (${cot.titulo})* para a obra *${cot.obraNome}*. Aguardamos retorno!`,
+        acaoDestinoAba: "Cotacoes",
+      });
+    }
+  });
+
+  // Ordena por severidade e maior atraso
+  const peso = { critica: 3, alta: 2, media: 1 };
+  alertas.sort((a, b) => peso[b.severidade] - peso[a.severidade] || b.diasAtraso - a.diasAtraso);
+  return alertas;
 }

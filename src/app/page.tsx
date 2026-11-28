@@ -38,6 +38,8 @@ import { ComprasColetivasView } from "../components/views/ComprasColetivasView";
 import { MedicoesContratosView } from "../components/views/MedicoesContratosView";
 import { ImportacaoPlanilhasView } from "../components/views/ImportacaoPlanilhasView";
 import { CentralObrasVisualView } from "../components/views/CentralObrasVisualView";
+import { FornecedoresVisualView } from "../components/views/FornecedoresVisualView";
+import { OrdensVisualView } from "../components/views/OrdensVisualView";
 import {
   type AutopilotConfig,
   type AutopilotLogEntry,
@@ -49,6 +51,7 @@ import {
   registrarAutopilotLog,
   detectarItensReposicaoAutomatica,
   dispararNotificacaoNativa,
+  gerarRadarAtrasos,
 } from "../lib/automationEngine";
 import type {
   PropostaFornecedorOnline,
@@ -2395,6 +2398,19 @@ export default function HomePage() {
   const itensReposicaoCriticaAuto = useMemo(
     () => detectarItensReposicaoAutomatica(estoque, solicitacoes),
     [estoque, solicitacoes]
+  );
+
+  const alertasRadarAtraso = useMemo(
+    () =>
+      gerarRadarAtrasos({
+        cronogramasEntrega,
+        ordens,
+        processosCotacoes,
+        fornecedores,
+        obraFiltro,
+        companyName: settings.companyName,
+      }),
+    [cronogramasEntrega, ordens, processosCotacoes, fornecedores, obraFiltro, settings.companyName]
   );
 
   const handleCriarScAutomaticaWhatsApp = (parsed: ResultadoParseWhatsApp) => {
@@ -11918,6 +11934,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
               onAbrirOnePager={() => setShowModalOnePager(true)}
               onNavegarAba={(tab) => setActiveTab(tab)}
               onVisualizarOrdem={(oc) => setOrdemVisualizarModal(oc)}
+              alertasRadar={alertasRadarAtraso}
             />
           )}
 
@@ -15633,418 +15650,39 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
           {/* ABA 3: FORNECEDORES & VENDEDORES (`Fornecedores`)             */}
           {/* ============================================================= */}
           {activeTab === "Fornecedores" && (
-            <div>
-              {/* Barra de Busca + Filtro de Categoria + Botão Novo Fornecedor */}
-              <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm mb-6 flex flex-wrap items-center justify-between gap-4">
-                <input
-                  type="text"
-                  value={buscaFornecedor}
-                  onChange={(e) => setBuscaFornecedor(e.target.value)}
-                  placeholder="Buscar por empresa, cidade, categoria ou vendedor..."
-                  className="flex-1 min-w-[260px] bg-slate-50 border border-slate-300 rounded-lg px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:border-slate-900"
-                />
-
-                <div className="flex items-center gap-3">
-                  <select
-                    value={filtroCatFornecedor}
-                    onChange={(e) => setFiltroCatFornecedor(e.target.value)}
-                    className="bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-sm font-medium text-slate-800"
-                  >
-                    <option value="ALL">
-                      Todas as Categorias ({fornecedores.length})
-                    </option>
-                    {CATEGORIAS_CONSTRUCAO.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
-
-                  <input
-                    ref={fornecedoresFileInputRef}
-                    type="file"
-                    accept=".xlsx,.xls,.csv"
-                    className="hidden"
-                    onChange={(e) => {
-                      handleUploadPlanilha(e.target.files);
-                      if (e.target) e.target.value = "";
-                    }}
-                  />
-
-                  <button
-                    type="button"
-                    onClick={() => fornecedoresFileInputRef.current?.click()}
-                    className="px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-semibold transition whitespace-nowrap flex items-center gap-1.5 shadow-sm"
-                    title="Importar lista completa de fornecedores via Excel (.xlsx) ou CSV"
-                  >
-                    <span>📥</span> Importar Planilha (.xlsx)
-                  </button>
-
-                  <button
-                    onClick={() => setShowNovoFornecedorModal(true)}
-                    className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold transition whitespace-nowrap"
-                  >
-                    + Novo Fornecedor
-                  </button>
-                </div>
-              </div>
-
-              {/* Tabela Limpa de Fornecedores (Máximo 1 Badge de Categoria!) */}
-              <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-                <table className="w-full text-sm border-collapse text-left">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
-                      <th className="py-3 px-4">Empresa</th>
-                      <th className="py-3 px-4">Cidade</th>
-                      <th className="py-3 px-4">Categoria Principal</th>
-                      <th className="py-3 px-4 text-center">Índice IQF</th>
-                      <th className="py-3 px-4">Vendedor</th>
-                      <th className="py-3 px-4">Telefone / WhatsApp</th>
-                      <th className="py-3 px-4 text-right">Ficha</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {fornecedoresFiltrados.length === 0 ? (
-                      <tr>
-                        <td colSpan={7} className="py-12 text-center">
-                          <div className="flex flex-col items-center justify-center text-slate-500">
-                            <span className="text-3xl mb-2">🏢</span>
-                            <p className="font-semibold text-slate-700 text-sm">
-                              Nenhum fornecedor cadastrado
-                            </p>
-                            <p className="text-xs text-slate-500 mt-1 max-w-sm">
-                              Clique em &quot;+ Novo Fornecedor&quot; acima para registrar parceiros comerciais e fábricas homologadas.
-                            </p>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                    fornecedoresFiltrados.map((f) => {
-                      const iqf = calcularIqfFornecedor(f.empresa, ordens);
-                      const iqfBadgeCls =
-                        iqf.classificacao.includes("Ouro")
-                          ? "bg-amber-100 text-amber-900 border-amber-300"
-                          : iqf.classificacao.includes("Prata")
-                          ? "bg-blue-100 text-blue-900 border-blue-300"
-                          : iqf.classificacao.includes("Monitorado")
-                          ? "bg-orange-100 text-orange-900 border-orange-300"
-                          : "bg-red-100 text-red-900 border-red-300";
-
-                      return (
-                        <tr
-                          key={f.id}
-                          className="hover:bg-slate-50 transition-colors"
-                        >
-                          <td className="py-3.5 px-4 font-bold text-slate-900">
-                            {f.empresa}
-                          </td>
-                          <td className="py-3.5 px-4 text-slate-700">
-                            {f.cidade || "—"}
-                          </td>
-                          <td className="py-3.5 px-4">
-                            <span className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-xs font-medium text-slate-800">
-                              {f.categoriaPrincipal}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => setFornecedorIqfModal(f.empresa)}
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-bold transition hover:opacity-85 ${iqfBadgeCls}`}
-                              title="Clique para auditar índice de qualidade, pontualidade e histórico de ressalvas"
-                            >
-                              <span>⭐ {iqf.scoreGeral}</span>
-                              <span className="font-semibold text-slate-600">
-                                ({iqf.classificacao})
-                              </span>
-                            </button>
-                          </td>
-                          <td className="py-3.5 px-4 font-medium text-slate-900">
-                            {f.vendedor || "—"}
-                          </td>
-                          <td className="py-3.5 px-4 whitespace-nowrap tabular-nums">
-                            <div className="flex items-center gap-2">
-                              <span className="text-slate-800">{f.telefone || "—"}</span>
-                              {f.whatsapp && !f.whatsapp.includes("1199000") && (
-                                <a
-                                  href={`https://wa.me/${f.whatsapp}?text=${encodeURIComponent(
-                                    `Olá ${f.vendedor || "Amigo"}, tudo bem? Aqui é ${settings.userName} (${settings.companyName}). Gostaria de solicitar uma cotação.`
-                                  )}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="px-2 py-1 rounded-sm bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold"
-                                >
-                                  WhatsApp
-                                </a>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setFornecedorEditando(f)}
-                                className="px-2.5 py-1.5 rounded-md bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-semibold transition flex items-center gap-1 shadow-xs"
-                                title="Editar dados e contatos deste fornecedor"
-                              >
-                                <span>✏️</span> Editar
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setFornecedorFichaModal(f)}
-                                className="px-2.5 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 text-xs font-semibold transition"
-                              >
-                                Ver Ficha
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    }))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <FornecedoresVisualView
+              fornecedores={fornecedores}
+              fornecedoresFiltrados={fornecedoresFiltrados}
+              ordens={ordens}
+              settings={settings}
+              categoriasConstrucao={CATEGORIAS_CONSTRUCAO}
+              buscaFornecedor={buscaFornecedor}
+              setBuscaFornecedor={setBuscaFornecedor}
+              filtroCatFornecedor={filtroCatFornecedor}
+              setFiltroCatFornecedor={setFiltroCatFornecedor}
+              fornecedoresFileInputRef={fornecedoresFileInputRef}
+              handleUploadPlanilha={handleUploadPlanilha}
+              calcularIqfFornecedor={calcularIqfFornecedor}
+              onNovoFornecedor={() => setShowNovoFornecedorModal(true)}
+              onEditarFornecedor={(f) => setFornecedorEditando(f)}
+              onVerFicha={(f) => setFornecedorFichaModal(f)}
+              onAbrirIqfModal={(emp) => setFornecedorIqfModal(emp)}
+            />
           )}
 
           {/* ============================================================= */}
           {/* ABA 4: ORDENS DE COMPRA (`Ordens`)                            */}
           {/* ============================================================= */}
           {activeTab === "Ordens" && (
-            <div>
-              {/* 4 KPIs Simples de Ordens */}
-              <div className="grid grid-cols-4 gap-4 mb-6">
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Ordens Emitidas
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                    {ordensFiltradas.length}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Pedidos formais de compra
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Valor Total Fechado
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                    {formatBRL(
-                      ordensFiltradas.reduce((acc, o) => acc + o.valorTotal, 0)
-                    )}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Faturamento autorizado
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Saving Conquistado
-                  </div>
-                  <div className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
-                    {formatBRL(
-                      ordensFiltradas.reduce(
-                        (acc, o) => acc + o.savingGerado,
-                        0
-                      )
-                    )}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Economia auditada nas OCs
-                  </div>
-                </div>
-
-                <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
-                  <div className="text-xs font-semibold text-slate-500">
-                    Aguardando Entrega
-                  </div>
-                  <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
-                    {
-                      ordensFiltradas.filter(
-                        (o) =>
-                          o.status !== "Entregue" &&
-                          o.status !==
-                            "Entregue na Obra (Confirmado pelo Almoxarifado)"
-                      ).length
-                    }
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1 truncate">
-                    Programadas nos canteiros
-                  </div>
-                </div>
-              </div>
-
-              {/* Tabela Limpa de Ordens de Compra */}
-              <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                  <div>
-                    <h2 className="text-base font-bold text-slate-900">
-                      Ordens de Compra Emitidas & Recebimento no Canteiro
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Sincronizado em tempo real com o Almoxarifado da Obra
-                      (Nota Fiscal e conferência física)
-                    </p>
-                  </div>
-                </div>
-
-                <table className="w-full text-sm border-collapse text-left">
-                  <thead>
-                    <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-700">
-                      <th className="py-3 px-4">Nº OC</th>
-                      <th className="py-3 px-4">Fornecedor</th>
-                      <th className="py-3 px-4">Obra</th>
-                      <th className="py-3 px-4 text-center">Emissão / Prev.</th>
-                      <th className="py-3 px-4 text-right">Valor Fechado</th>
-                      <th className="py-3 px-4 text-right">Saving</th>
-                      <th className="py-3 px-4 text-center">
-                        Status & Conferência Obra
-                      </th>
-                      <th className="py-3 px-4 text-right">Ação</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200">
-                    {ordensFiltradas.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="py-12 text-center">
-                          <div className="flex flex-col items-center justify-center text-slate-500">
-                            <span className="text-3xl mb-2">📑</span>
-                            <p className="font-semibold text-slate-700 text-sm">
-                              Nenhuma ordem de compra emitida
-                            </p>
-                            <p className="text-xs text-slate-500 mt-1 max-w-sm">
-                              Ao aprovar fornecedores no Mapa de Cotações, as ordens de compra oficiais serão geradas e listadas aqui.
-                            </p>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                    ordensFiltradas.map((oc) => {
-                      const entreguePeloAlmox =
-                        oc.status ===
-                          "Entregue na Obra (Confirmado pelo Almoxarifado)" ||
-                        oc.status === "Entregue";
-
-                      return (
-                        <tr
-                          key={oc.id}
-                          className="hover:bg-slate-50 transition-colors"
-                        >
-                          <td className="py-3.5 px-4 font-bold text-slate-900 whitespace-nowrap tabular-nums">
-                            <div>{oc.numeroOc}</div>
-                            <div className="text-xs font-normal text-slate-500">
-                              Ref: {oc.scCodigo}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-4 font-medium text-slate-900">
-                            {oc.fornecedorNome}
-                          </td>
-                          <td className="py-3.5 px-4 text-slate-700">
-                            {oc.obraNome}
-                          </td>
-                          <td className="py-3.5 px-4 text-center text-slate-700 whitespace-nowrap tabular-nums">
-                            <div>{oc.dataEmissao}</div>
-                            {oc.dataPrevistaEntrega && (
-                              <div className="text-xs text-slate-500">
-                                Prev: {oc.dataPrevistaEntrega}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-4 text-right font-bold text-slate-900 whitespace-nowrap tabular-nums">
-                            {formatBRL(oc.valorTotal)}
-                          </td>
-                          <td className="py-3.5 px-4 text-right font-semibold whitespace-nowrap tabular-nums">
-                            {(oc.savingGerado || 0) > 0 ? (
-                              <span className="text-emerald-700">{formatBRL(oc.savingGerado)}</span>
-                            ) : (
-                              <span
-                                className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 cursor-help"
-                                title={oc.justificativaEscolha || "Decisão por Qualidade / Prazo. Saving R$ 0,00 registrado para fidelidade orçamentária."}
-                              >
-                                R$ 0,00 <span className="ml-1 text-[9px] text-slate-500 font-normal">({oc.criterioSelecao?.includes("Qualidade") ? "Qualidade" : "Sem Saving"})</span>
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-4 text-center">
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-xs font-semibold inline-block ${
-                                entreguePeloAlmox
-                                  ? "bg-emerald-100 border border-emerald-300 text-emerald-900"
-                                  : "bg-blue-50 border border-blue-200 text-blue-800"
-                              }`}
-                            >
-                              {entreguePeloAlmox
-                                ? "✅ Entregue na Obra (Confirmado pelo Almoxarifado)"
-                                : `🟢 ${oc.status} (Aguardando Entrega)`}
-                            </span>
-                            {oc.notaFiscalRecebida && (
-                              <div className="text-xs text-slate-600 mt-1">
-                                <strong>NF: {oc.notaFiscalRecebida}</strong> •{" "}
-                                {oc.condicaoRecebimento}
-                                {oc.recebidoPor
-                                  ? ` (${oc.recebidoPor})`
-                                  : ""}
-                              </div>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-1.5">
-                              {/* Botão WhatsApp para Aprovação Rápida Mobile do Diretor */}
-                              <button
-                                type="button"
-                                onClick={() => handleEnviarAprovacaoWhatsAppDiretor(oc)}
-                                title="Enviar link mobile seguro para Aprovação Imediata da Diretoria pelo WhatsApp"
-                                className="px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold transition flex items-center gap-1 shadow-xs cursor-pointer"
-                              >
-                                <span>{"\uD83D\uDCF2"}</span>
-                                <span>Aprovar (Diretor)</span>
-                              </button>
-                              <button
-                                onClick={() => handleGerarOrdemCompraPDF(oc)}
-                                title="Gerar e Imprimir Ordem de Compra Oficial Timbrada (PDF)"
-                                className="px-2.5 py-1.5 rounded-md bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition flex items-center gap-1 shadow-xs"
-                              >
-                                <span>🖨️</span> OC PDF
-                              </button>
-                              <button
-                                onClick={() => handleGerarRomaneioRecebimentoPDF(oc)}
-                                title="Gerar Romaneio de Conferência Cega para o Canteiro (PDF)"
-                                className="px-2 py-1.5 rounded-md bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-semibold transition flex items-center gap-1"
-                              >
-                                <span>📋</span> Romaneio
-                              </button>
-                              <button
-                                onClick={() => setOrdemVisualizarModal(oc)}
-                                className="px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition"
-                              >
-                                Visualizar
-                              </button>
-                              <button
-                                onClick={() => setOrdemEditarModal(oc)}
-                                title="Editar dados da Ordem de Compra"
-                                className="px-2.5 py-1.5 rounded-md bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-semibold transition flex items-center gap-1 shadow-xs"
-                              >
-                                <span>✏️</span> Editar
-                              </button>
-                              <button
-                                onClick={() => handleExcluirOrdem(oc.id, oc.numeroOc)}
-                                title="Excluir Ordem de Compra definitivamente"
-                                className="px-2 py-1.5 rounded-md bg-red-50 hover:bg-red-100 border border-red-300 text-red-700 text-xs font-semibold transition flex items-center gap-1"
-                              >
-                                <span>🗑️</span> Excluir
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    }))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <OrdensVisualView
+              ordensFiltradas={ordensFiltradas}
+              onEnviarAprovacaoDiretor={handleEnviarAprovacaoWhatsAppDiretor}
+              onGerarOcPdf={handleGerarOrdemCompraPDF}
+              onGerarRomaneioPdf={handleGerarRomaneioRecebimentoPDF}
+              onVisualizarOrdem={(oc) => setOrdemVisualizarModal(oc)}
+              onEditarOrdem={(oc) => setOrdemEditarModal(oc)}
+              onExcluirOrdem={handleExcluirOrdem}
+            />
           )}
 
           {/* ============================================================= */}
