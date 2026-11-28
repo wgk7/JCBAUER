@@ -161,6 +161,132 @@ export const NotasBoletosView = React.memo(function NotasBoletosView({
     return `${originUrl}/registrar-nota?obraId=${encodeURIComponent(ob.id)}&obraNome=${encodeURIComponent(ob.nome)}&sigla=${encodeURIComponent(sigla)}`;
   };
 
+  const handleImprimirCartazesQr = (obrasAlvo: Obra[]) => {
+    if (!obrasAlvo || obrasAlvo.length === 0) return;
+    const win = window.open("", "_blank", "width=900,height=1000");
+    if (!win) {
+      window.alert("Permita pop-ups neste site para abrir os cartazes de impressão.");
+      return;
+    }
+
+    const paginasHtml = obrasAlvo
+      .map((ob, idx) => {
+        const url = getUrlQrObra(ob);
+        const sigla = gerarSigla(ob.nome, ob.sigla);
+        const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=360x360&margin=10&data=${encodeURIComponent(url)}`;
+        const pageBreak = idx < obrasAlvo.length - 1 ? "page-break-after: always;" : "";
+        return `
+          <div class="poster" style="${pageBreak}">
+            <div class="header">
+              <img src="${originUrl}/logo.png" alt="JC Bauer" class="logo" />
+              <div class="brand">
+                <div class="eyebrow">JC BAUER EMPREENDIMENTOS • CONTROLE DE RECEBIMENTO</div>
+                <div class="sub">REGISTRO OBRIGATÓRIO DE NOTA FISCAL & BOLETO</div>
+              </div>
+            </div>
+
+            <div class="obra-box">
+              <span class="sigla">${sigla}</span>
+              <h1 class="obra-nome">${ob.nome}</h1>
+              ${ob.endereco ? `<div class="endereco">${ob.endereco}</div>` : ""}
+            </div>
+
+            <div class="qr-wrapper">
+              <img src="${qrImg}" alt="QR Code ${ob.nome}" class="qr-img" />
+            </div>
+
+            <div class="cta">APONTE A CÂMERA DO CELULAR PARA O QR CODE</div>
+            <div class="no-login">Não precisa de senha nem aplicativo • Funciona em qualquer celular</div>
+
+            <div class="steps">
+              <div class="step">
+                <div class="num">1</div>
+                <div class="txt"><strong>Aponte a câmera</strong><br/>e abra o link da obra</div>
+              </div>
+              <div class="step">
+                <div class="num">2</div>
+                <div class="txt"><strong>Fotografe a Nota</strong><br/>e o boleto se vier junto</div>
+              </div>
+              <div class="step">
+                <div class="num">3</div>
+                <div class="txt"><strong>Anote o código</strong><br/>a caneta no topo da nota</div>
+              </div>
+            </div>
+
+            <div class="footer">
+              Identificação automática de custo por empreendimento • Plataforma JC Bauer
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    win.document.open();
+    win.document.write(`<!DOCTYPE html>
+      <html lang="pt-BR">
+      <head>
+        <meta charset="UTF-8" />
+        <title>Cartazes QR Code • JC Bauer</title>
+        <style>
+          @page { size: A4 portrait; margin: 12mm; }
+          * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+          body { margin: 0; padding: 0; background: #fff; color: #0E1A12; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          .poster {
+            width: 100%;
+            min-height: 268mm;
+            border: 3px solid #0E1A12;
+            border-radius: 18px;
+            padding: 14mm 12mm;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            text-align: center;
+          }
+          .header { display: flex; align-items: center; justify-content: center; gap: 14px; border-bottom: 2px solid #C8A253; padding-bottom: 12px; width: 100%; }
+          .logo { height: 52px; width: auto; object-fit: contain; }
+          .brand { text-align: left; }
+          .eyebrow { font-size: 11px; font-weight: 800; letter-spacing: 0.14em; color: #9E7B34; }
+          .sub { font-size: 14px; font-weight: 800; color: #0E1A12; margin-top: 2px; }
+          .obra-box { margin-top: 10px; }
+          .sigla { display: inline-block; background: #0E1A12; color: #DFC07A; font-family: monospace; font-size: 14px; font-weight: 900; padding: 4px 14px; border-radius: 99px; letter-spacing: 0.12em; }
+          .obra-nome { font-size: 40px; font-weight: 900; margin: 10px 0 4px; color: #0E1A12; letter-spacing: -0.02em; }
+          .endereco { font-size: 13px; color: #475569; font-weight: 600; }
+          .qr-wrapper { padding: 16px; border: 4px solid #0E1A12; border-radius: 22px; background: #fff; margin: 12px 0; box-shadow: 0 8px 24px rgba(0,0,0,0.08); }
+          .qr-img { width: 290px; height: 290px; display: block; }
+          .cta { font-size: 20px; font-weight: 900; color: #0E1A12; background: #F6EED9; border: 2px solid #C8A253; padding: 10px 22px; border-radius: 12px; }
+          .no-login { font-size: 13px; font-weight: 700; color: #047857; margin-top: 6px; }
+          .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; width: 100%; margin-top: 14px; }
+          .step { background: #F8F6F1; border: 1.5px solid #E5E1D8; border-radius: 14px; padding: 12px 10px; }
+          .num { width: 30px; height: 30px; border-radius: 99px; background: #0E1A12; color: #DFC07A; font-weight: 900; font-size: 15px; display: flex; align-items: center; justify-content: center; margin: 0 auto 6px; }
+          .txt { font-size: 12px; color: #1E293B; line-height: 1.35; }
+          .footer { font-size: 11px; color: #64748B; border-top: 1px solid #E5E1D8; padding-top: 10px; width: 100%; margin-top: 12px; }
+        </style>
+      </head>
+      <body>
+        ${paginasHtml}
+        <script>
+          window.onload = function() {
+            var imgs = Array.prototype.slice.call(document.images);
+            var loaded = 0;
+            function tryPrint() {
+              loaded++;
+              if (loaded >= imgs.length) {
+                setTimeout(function() { window.print(); }, 250);
+              }
+            }
+            if (imgs.length === 0) { window.print(); return; }
+            imgs.forEach(function(img) {
+              if (img.complete) tryPrint();
+              else { img.onload = tryPrint; img.onerror = tryPrint; }
+            });
+          };
+        </script>
+      </body>
+      </html>`);
+    win.document.close();
+  };
+
   const handleCopiarLinkObra = async (ob: Obra) => {
     try {
       await navigator.clipboard.writeText(getUrlQrObra(ob));
@@ -584,11 +710,11 @@ export const NotasBoletosView = React.memo(function NotasBoletosView({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() => handleImprimirCartazesQr(obras)}
                   className="px-3.5 py-2 rounded-xl bg-[#C8A253] hover:bg-[#DFC07A] text-[#0E1A12] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimir Cartazes</span>
+                  <span>Imprimir Todos ({obras.length})</span>
                 </button>
                 <button
                   type="button"
@@ -630,6 +756,14 @@ export const NotasBoletosView = React.memo(function NotasBoletosView({
                     </div>
 
                     <div className="space-y-1.5 no-print">
+                      <button
+                        type="button"
+                        onClick={() => handleImprimirCartazesQr([ob])}
+                        className="w-full py-2 px-3 rounded-xl bg-[#C8A253] hover:bg-[#DFC07A] text-[#0E1A12] text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>Imprimir Cartaz A4</span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => handleCopiarLinkObra(ob)}
