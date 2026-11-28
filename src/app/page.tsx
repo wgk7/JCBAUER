@@ -32,6 +32,7 @@ import {
   Plus,
   BarChart3,
   MessageSquareText,
+  Presentation,
 } from "lucide-react";
 import { QuadroConcreteirasView } from "../components/views/QuadroConcreteirasView";
 import { ComprasColetivasView } from "../components/views/ComprasColetivasView";
@@ -11621,15 +11622,30 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
             ))}
           </nav>
 
-          {/* Destaque Executivo One-Pager Diretoria na Sidebar */}
-          <div className="pt-2 px-3 pb-1">
+          {/* Destaques Executivos na Sidebar */}
+          <div className="pt-2 px-3 pb-1 space-y-2">
             <button
               type="button"
-              onClick={() => setShowModalOnePager(true)}
-              className="w-full py-2 px-3 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-200 hover:text-white font-bold text-xs transition flex items-center justify-center gap-2 border border-indigo-500/30 cursor-pointer"
+              onClick={() => {
+                setApresentacaoDiretoria({ aberto: true, slide: 0 });
+                setMenuLateralAberto(false);
+              }}
+              className="w-full py-2.5 px-3 rounded-xl bg-[#C8A253] hover:bg-[#DFC07A] text-[#0E1A12] font-extrabold text-xs transition flex items-center justify-center gap-2 shadow-md cursor-pointer"
+              title="Abrir Modo Apresentação Diretoria (Keynote + ROI de Compras + Boletim Semanal WhatsApp)"
+            >
+              <Presentation className="w-4 h-4" />
+              <span>Apresentar Diretoria</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowModalOnePager(true);
+                setMenuLateralAberto(false);
+              }}
+              className="w-full py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 hover:text-white font-bold text-xs transition flex items-center justify-center gap-2 border border-white/15 cursor-pointer"
               title="Abrir a Lâmina Mensal Executiva da Diretoria (PDF A4 Paisagem)"
             >
-              <span>📑</span>
+              <FileText className="w-3.5 h-3.5 text-[#DFC07A]" />
               <span>One-Pager Diretoria (PDF)</span>
             </button>
           </div>
@@ -11706,8 +11722,19 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
             )}
           </div>
 
-          {/* Direita: Piloto Automático + Nuvem + Notificações + Obra + Atalhos + Tema + Sair */}
+          {/* Direita: Apresentar Diretoria + Piloto Automático + Nuvem + Notificações + Obra + Atalhos + Tema + Sair */}
           <div className="flex items-center gap-2 shrink-0">
+            {/* Botão Apresentação Diretoria (Keynote + ROI + Boletim Semanal) */}
+            <button
+              type="button"
+              onClick={() => setApresentacaoDiretoria({ aberto: true, slide: 0 })}
+              className="px-3 py-1.5 rounded-xl bg-[#C8A253] hover:bg-[#DFC07A] text-[#0E1A12] text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+              title="Modo Apresentação Diretoria — Visão da Obra, ROI de Compras e Boletim Semanal 1-Clique"
+            >
+              <Presentation className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Diretoria</span>
+            </button>
+
             {/* Botão Central Piloto Automático 100% Gratuito */}
             <button
               type="button"
