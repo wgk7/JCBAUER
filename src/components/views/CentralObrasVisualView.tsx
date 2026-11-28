@@ -23,6 +23,8 @@ import {
   Eye,
   AlertTriangle,
   MessageCircle,
+  Presentation,
+  Send,
 } from "lucide-react";
 import type { AlertaRadarAtraso } from "../../lib/automationEngine";
 import type {
@@ -99,6 +101,7 @@ export interface CentralObrasVisualViewProps {
   onAbrirOnePager: () => void;
   onNavegarAba: (tab: TabId) => void;
   onVisualizarOrdem: (oc: OrdemCompra) => void;
+  onAbrirApresentacao?: (slideInicial?: 0 | 1 | 2) => void;
   alertasRadar?: AlertaRadarAtraso[];
 }
 
@@ -119,6 +122,7 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
   onAbrirOnePager,
   onNavegarAba,
   onVisualizarOrdem,
+  onAbrirApresentacao,
   alertasRadar = [],
 }: CentralObrasVisualViewProps) {
   const [subAbaObra, setSubAbaObra] = useState<"disciplinas" | "compras" | "estoque">("disciplinas");
@@ -275,6 +279,14 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
               >
                 <Camera className="w-3.5 h-3.5 text-[#DFC07A]" />
                 <span>Trocar Foto Real</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onAbrirApresentacao?.(0)}
+                className="px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md text-white text-xs font-bold border border-white/20 flex items-center gap-1.5 transition cursor-pointer"
+              >
+                <Presentation className="w-3.5 h-3.5 text-[#DFC07A]" />
+                <span>Apresentar Obra</span>
               </button>
               <button
                 type="button"
@@ -622,14 +634,30 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onAbrirApresentacao?.(0)}
+            className="px-4 py-2.5 rounded-xl bg-white dark:bg-[#111D15] hover:bg-[#FAF9F6] text-[#141916] dark:text-[#DFC07A] border border-[#C8A253]/50 text-xs font-extrabold transition flex items-center gap-2 shadow-xs cursor-pointer"
+          >
+            <Presentation className="w-4 h-4 text-[#9E7B34] dark:text-[#DFC07A]" />
+            <span>Apresentar Diretoria</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onAbrirApresentacao?.(2)}
+            className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>Boletim Semanal</span>
+          </button>
           <button
             type="button"
             onClick={onAbrirPilotoAutomatico}
             className="px-4 py-2.5 rounded-xl bg-[#0E1A12] hover:bg-[#192F20] text-[#DFC07A] border border-[#C8A253]/40 text-xs font-bold transition flex items-center gap-2 shadow-sm cursor-pointer"
           >
             <MessageSquareText className="w-4 h-4" />
-            <span>Colar Pedido WhatsApp</span>
+            <span>Pedido WhatsApp</span>
           </button>
           <button
             type="button"

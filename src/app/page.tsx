@@ -106,6 +106,10 @@ const ModalPilotoAutomatico = dynamic(
   () => import("../components/modals/ModalPilotoAutomatico").then((m) => m.ModalPilotoAutomatico),
   { ssr: false }
 );
+const ModalApresentacaoDiretoria = dynamic(
+  () => import("../components/modals/ModalApresentacaoDiretoria").then((m) => m.ModalApresentacaoDiretoria),
+  { ssr: false }
+);
 
 /* ========================================================================= */
 /* TIPOS E ESTRUTURA DE DADOS                                                */
@@ -2368,6 +2372,10 @@ export default function HomePage() {
   const [showModalCompartilharCotacao, setShowModalCompartilharCotacao] = useState<boolean>(false);
   const [showModalOnePager, setShowModalOnePager] = useState<boolean>(false);
   const [showModalPilotoAutomatico, setShowModalPilotoAutomatico] = useState<boolean>(false);
+  const [apresentacaoDiretoria, setApresentacaoDiretoria] = useState<{
+    aberto: boolean;
+    slide: 0 | 1 | 2;
+  }>({ aberto: false, slide: 0 });
   const [autopilotConfig, setAutopilotConfig] = useState<AutopilotConfig>(DEFAULT_AUTOPILOT_CONFIG);
   const [autopilotLogs, setAutopilotLogs] = useState<AutopilotLogEntry[]>([]);
 
@@ -11934,6 +11942,9 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
               onAbrirOnePager={() => setShowModalOnePager(true)}
               onNavegarAba={(tab) => setActiveTab(tab)}
               onVisualizarOrdem={(oc) => setOrdemVisualizarModal(oc)}
+              onAbrirApresentacao={(slide = 0) =>
+                setApresentacaoDiretoria({ aberto: true, slide })
+              }
               alertasRadar={alertasRadarAtraso}
             />
           )}
@@ -18588,6 +18599,22 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
           </div>
         </div>
       )}
+
+      {/* MODAL APRESENTAÇÃO EXECUTIVA DE DIRETORIA (KEYNOTE + ROI + BOLETIM SEMANAL) */}
+      <ModalApresentacaoDiretoria
+        aberto={apresentacaoDiretoria.aberto}
+        slideInicial={apresentacaoDiretoria.slide}
+        onFechar={() => setApresentacaoDiretoria((p) => ({ ...p, aberto: false }))}
+        obras={obras}
+        obraFiltro={obraFiltro}
+        setObraFiltro={setObraFiltro}
+        ordens={ordens}
+        solicitacoes={solicitacoes}
+        processosCotacoes={processosCotacoes}
+        cronogramasEntrega={cronogramasEntrega}
+        alertasRadar={alertasRadarAtraso}
+        settings={settings}
+      />
 
       {/* MODAL CENTRAL PILOTO AUTOMÁTICO (100% GRATUITO) */}
       <ModalPilotoAutomatico

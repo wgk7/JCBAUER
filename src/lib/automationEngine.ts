@@ -639,3 +639,204 @@ export function gerarRadarAtrasos(params: {
   alertas.sort((a, b) => peso[b.severidade] - peso[a.severidade] || b.diasAtraso - a.diasAtraso);
   return alertas;
 }
+
+/* ========================================================================= */
+/* 8. PAINEL DE ROI DE COMPRAS & BOLETIM EXECUTIVO SEMANAL (100% GRÁTIS)     */
+/* ========================================================================= */
+
+export interface ResumoRoiCompras {
+  volumeTotalContratado: number;
+  savingTotalAcumulado: number;
+  percentualEconomiaGlobal: number;
+  /** Equivalência aproximada em m² de obra (CUB médio SC ~ R$ 2.950/m²) */
+  equivalenciaM2Obra: number;
+  totalOrdensEmitidas: number;
+  totalCotacoesHomologadas: number;
+  topNegociacoes: Array<{
+    id: string;
+    titulo: string;
+    obraNome: string;
+    fornecedor: string;
+    valorFechado: number;
+    saving: number;
+    percSaving: number;
+  }>;
+  savingPorObra: Array<{
+    obraId: string;
+    obraNome: string;
+    contratado: number;
+    saving: number;
+    perc: number;
+  }>;
+}
+
+export function calcularRoiCompras(params: {
+  obras: Obra[];
+  ordens: OrdemCompra[];
+  processosCotacoes: ProcessoCotacao[];
+  obraFiltro?: string;
+}): ResumoRoiCompras {
+  const { obras, ordens, processosCotacoes, obraFiltro = "ALL" } = params;
+
+  const ocs = (ordens || []).filter(
+    (o) => obraFiltro === "ALL" || o.obraId === obraFiltro
+  );
+  const cots = (processosCotacoes || []).filter(
+    (c) => obraFiltro === "ALL" || c.obraId === obraFiltro
+  );
+
+  const volumeTotalContratado = ocs.reduce(
+    (acc, o) => acc + (Number(o.valorTotal) || 0),
+    0
+  );
+  const savingOcs = ocs.reduce(
+    (acc, o) => acc + (Number(o.savingGerado) || 0),
+    0
+  );
+  const savingCotsSemOc = cots
+    .filter((c) => !c.ordemCompraEmitidaId && (Number(c.savingGerado) || 0) > 0)
+    .reduce((acc, c) => acc + (Number(c.savingGerado) || 0), 0);
+
+  const savingTotalAcumulado = savingOcs + savingCotsSemOc;
+  const baseBruta = volumeTotalContratado + savingTotalAcumulado;
+  const percentualEconomiaGlobal =
+    baseBruta > 0 ? (savingTotalAcumulado / baseBruta) * 100 : 0;
+
+  const CUB_MEDIO_M2 = 2950;
+  const equivalenciaM2Obra = savingTotalAcumulado / CUB_MEDIO_M2;
+
+  // Top 5 maiores negociações com saving
+  const negociacoesMap: ResumoRoiCompras["topNegociacoes"] = [];
+  for (const oc of ocs) {
+    const sav = Number(oc.savingGerado) || 0;
+    if (sav > 0) {
+      const val = Number(oc.valorTotal) || 0;
+      negociacoesMap.push({
+        id: oc.id,
+        titulo: `${oc.numeroOc} • ${oc.categoria}`,
+        obraNome: oc.obraNome,
+        fornecedor: oc.fornecedorNome,
+        valorFechado: val,
+        saving: sav,
+        percSaving: val + sav > 0 ? (sav / (val + sav)) * 100 : 0,
+      });
+    }
+  }
+  for (const cot of cots) {
+    const sav = Number(cot.savingGerado) || 0;
+    if (!cot.ordemCompraEmitidaId && sav > 0) {
+      const val = Number(cot.valorContratado || cot.menorValor) || 0;
+      negociacoesMap.push({
+        id: cot.id,
+        titulo: `${cot.codigo} • ${cot.titulo}`,
+        obraNome: cot.obraNome,
+        fornecedor: cot.fornecedorContratadoNome || cot.melhorFornecedorNome || "Melhor Cotado",
+        valorFechado: val,
+        saving: sav,
+        percSaving: val + sav > 0 ? (sav / (val + sav)) * 100 : 0,
+      });
+    }
+  }
+  negociacoesMap.sort((a, b) => b.saving - a.saving);
+
+  // Saving por Obra
+  const obrasAlvo =
+    obraFiltro === "ALL" ? obras : obras.filter((o) => o.id === obraFiltro);
+
+  const savingPorObra = obrasAlvo
+    .map((ob) => {
+      const ocsOb = ocs.filter((o) => o.obraId === ob.id);
+      const contratado = ocsOb.reduce((a, b) => a + (Number(b.valorTotal) || 0), 0);
+      const saving = ocsOb.reduce((a, b) => a + (Number(b.savingGerado) || 0), 0);
+      const perc = contratado + saving > 0 ? (saving / (contratado + saving)) * 100 : 0;
+      return {
+        obraId: ob.id,
+        obraNome: ob.nome,
+        contratado,
+        saving,
+        perc,
+      };
+    })
+    .sort((a, b) => b.contratado - a.contratado);
+
+  return {
+    volumeTotalContratado,
+    savingTotalAcumulado,
+    percentualEconomiaGlobal,
+    equivalenciaM2Obra,
+    totalOrdensEmitidas: ocs.length,
+    totalCotacoesHomologadas: cots.filter((c) => c.status === "Concluída").length,
+    topNegociacoes: negociacoesMap.slice(0, 5),
+    savingPorObra,
+  };
+}
+
+export function gerarBoletimExecutivoDiretoria(params: {
+  companyName: string;
+  obraNomeEscopo: string;
+  roi: ResumoRoiCompras;
+  alertasRadar: AlertaRadarAtraso[];
+  entregasConcluidas: number;
+  pedidosAbertos: number;
+}): string {
+  const {
+    companyName,
+    obraNomeEscopo,
+    roi,
+    alertasRadar,
+    entregasConcluidas,
+    pedidosAbertos,
+  } = params;
+
+  const fmt = (v: number) =>
+    (Number(v) || 0).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL",
+    });
+
+  const hojeStr = new Date().toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+  });
+
+  const linhas: string[] = [
+    `*BOLETIM EXECUTIVO DE SUPRIMENTOS & OBRAS*`,
+    `*${companyName.toUpperCase()}* • ${hojeStr}`,
+    `Escopo: *${obraNomeEscopo}*`,
+    `━━━━━━━━━━━━━━━━━━━━━━`,
+    ``,
+    `*RESULTADO FINANCEIRO & ROI DE COMPRAS*`,
+    `• Volume Contratado: *${fmt(roi.volumeTotalContratado)}* (${roi.totalOrdensEmitidas} OCs)`,
+    `• Economia Real (Saving): *${fmt(roi.savingTotalAcumulado)}* (${roi.percentualEconomiaGlobal.toFixed(1)}% de margem preservada)`,
+    `• Equivalência em Obra (CUB): *${roi.equivalenciaM2Obra.toFixed(1)} m² pagos com negociação*`,
+    `• Cotações Homologadas: *${roi.totalCotacoesHomologadas}* | Pedidos em Aberto: *${pedidosAbertos}*`,
+    `• Entregas Confirmadas na Obra: *${entregasConcluidas}*`,
+  ];
+
+  if (roi.savingPorObra.length > 0) {
+    linhas.push(``, `*DESEMPENHO POR EMPREENDIMENTO*`);
+    roi.savingPorObra.slice(0, 5).forEach((ob) => {
+      linhas.push(
+        `• *${ob.obraNome}:* ${fmt(ob.contratado)} contratado | Saving: ${fmt(ob.saving)}`
+      );
+    });
+  }
+
+  if (alertasRadar.length > 0) {
+    linhas.push(``, `*PONTOS DE ATENÇÃO DA SEMANA (${alertasRadar.length})*`);
+    alertasRadar.slice(0, 4).forEach((al) => {
+      linhas.push(`• ${al.titulo} (${al.obraNome}) — ${al.diasAtraso}d`);
+    });
+  } else {
+    linhas.push(``, `*STATUS OPERACIONAL:* Nenhuma entrega ou cotação crítica em atraso.`);
+  }
+
+  linhas.push(
+    ``,
+    `━━━━━━━━━━━━━━━━━━━━━━`,
+    `_Relatório gerado automaticamente pela Plataforma JC Bauer._`
+  );
+
+  return linhas.join("\n");
+}
