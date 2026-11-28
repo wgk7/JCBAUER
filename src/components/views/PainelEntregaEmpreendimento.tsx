@@ -887,7 +887,7 @@ export function PainelEntregaEmpreendimento({
           {/* MODO 1: CARDS POR DISCIPLINA / PACOTE                             */}
           {/* ================================================================= */}
           {modoVisualizacao === "cards" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-4">
               {pacotesFiltrados.map((pacote) => {
                 const diasAteInicio = calcularDiferencaDias(pacote.dataInicioEntrega);
                 const diasAteLimite = calcularDiferencaDias(pacote.dataLimiteConclusao);
@@ -907,7 +907,7 @@ export function PainelEntregaEmpreendimento({
                 return (
                   <div
                     key={pacote.id}
-                    className={`rounded-2xl border p-4 shadow-xs flex flex-col justify-between space-y-4 transition ${corBorda}`}
+                    className={`rounded-2xl border p-4 shadow-xs flex flex-col justify-between space-y-4 transition overflow-hidden min-w-0 ${corBorda}`}
                   >
                     <div className="space-y-3">
                       {/* Cabeçalho do Card */}
@@ -995,7 +995,7 @@ export function PainelEntregaEmpreendimento({
                     </div>
 
                     {/* Rodapé do Card: Mudança rápida de Status & WhatsApp */}
-                    <div className="pt-3 border-t border-slate-200 flex items-center gap-1.5">
+                    <div className="pt-3 border-t border-slate-200 flex items-center gap-1.5 min-w-0">
                       <select
                         value={pacote.status}
                         onChange={(e) =>
@@ -1004,7 +1004,7 @@ export function PainelEntregaEmpreendimento({
                             e.target.value as StatusPacoteFinalizacao
                           )
                         }
-                        className={`text-xs font-bold rounded-lg px-2 py-1.5 flex-1 border cursor-pointer ${
+                        className={`text-[11px] font-bold rounded-lg px-2 py-1.5 flex-1 min-w-0 truncate border cursor-pointer ${
                           pacote.status === "Instalado"
                             ? "bg-emerald-100 text-emerald-900 border-emerald-300"
                             : pacote.status === "Entregue"
@@ -1027,11 +1027,11 @@ export function PainelEntregaEmpreendimento({
                       <button
                         type="button"
                         onClick={() => handleNotificarEquipe(pacote)}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer shrink-0 flex items-center gap-1.5 shadow-xs"
+                        className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition cursor-pointer shrink-0 flex items-center gap-1 shadow-xs whitespace-nowrap"
                         title="Disparar WhatsApp para Engenheiro, Almoxarife, Diretoria ou Fornecedor"
                       >
                         <span>📲</span>
-                        <span>Enviar p/ Todos</span>
+                        <span>Enviar</span>
                       </button>
 
                       <button
