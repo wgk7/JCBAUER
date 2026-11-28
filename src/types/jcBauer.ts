@@ -15,6 +15,7 @@ export type TabId =
   | "Orcamento"
   | "Logistica"
   | "EntregaObra"
+  | "NotasBoletos"
   | "Importacao"
   | "Configuracoes";
 
@@ -26,7 +27,8 @@ export type ObraTabId =
   | "Estoque"
   | "Medicoes"
   | "Logistica"
-  | "EntregaObra";
+  | "EntregaObra"
+  | "NotasBoletos";
 
 export type PerfilAcesso =
   | "Administrador"
@@ -691,4 +693,41 @@ export interface CronogramaEntregaEmpreendimento {
   responsavelEngenheiro: string;
   observacoesGerais?: string;
   pacotes: PacoteFinalizacao[];
+}
+
+
+/* ========================================================================= */
+/* RASTREAMENTO DE NOTAS FISCAIS, BOLETOS E CUSTO REAL POR EMPREENDIMENTO    */
+/* ========================================================================= */
+
+export type StatusNotaBoleto =
+  | "Aguardando Lançamento"
+  | "Lançada / Conferida"
+  | "Paga"
+  | "Divergente";
+
+export interface NotaFiscalBoleto {
+  id: string;
+  protocolo: string; // Ex: EBE-001 (anotado a caneta no topo da nota física)
+  obraId: string;
+  obraNome: string;
+  obraSigla: string;
+  setor: string;
+  fornecedorNome: string;
+  numeroNf: string;
+  valorTotal: number;
+  dataChegada: string; // DD/MM/YYYY
+  dataVencimentoBoleto?: string; // YYYY-MM-DD
+  linhaDigitavel?: string;
+  numeroOc?: string;
+  produtosResumo?: string;
+  recebidoPor: string;
+  origemRegistro: "QR_CANTEIRO" | "ALMOXARIFE_MOBILE" | "ESCRITORIO";
+  fotoNotaBase64?: string;
+  fotoBoletoBase64?: string;
+  status: StatusNotaBoleto;
+  observacoes?: string;
+  dataLancamento?: string;
+  lancadoPor?: string;
+  createdAt: string;
 }

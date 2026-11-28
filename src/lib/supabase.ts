@@ -30,6 +30,7 @@ const MERGEABLE_COLLECTION_KEYS = new Set([
   "jc_bauer_estoque_v3",
   "jc_bauer_usuarios_v3",
   "jc_bauer_users_v3",
+  "jc_bauer_notas_boletos_v1",
 ]);
 
 const getHeaders = (extraHeaders?: Record<string, string>) => ({

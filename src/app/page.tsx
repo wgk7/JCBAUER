@@ -41,6 +41,7 @@ import { ImportacaoPlanilhasView } from "../components/views/ImportacaoPlanilhas
 import { CentralObrasVisualView } from "../components/views/CentralObrasVisualView";
 import { FornecedoresVisualView } from "../components/views/FornecedoresVisualView";
 import { OrdensVisualView } from "../components/views/OrdensVisualView";
+import { NotasBoletosView } from "../components/views/NotasBoletosView";
 import {
   type AutopilotConfig,
   type AutopilotLogEntry,
@@ -58,6 +59,7 @@ import type {
   PropostaFornecedorOnline,
   CronogramaEntregaEmpreendimento,
   DadosNotificacaoCargaWhatsApp,
+  NotaFiscalBoleto,
 } from "../types/jcBauer";
 import {
   SUPABASE_URL,
@@ -131,6 +133,7 @@ type TabId =
   | "Orcamento"
   | "Logistica"
   | "EntregaObra"
+  | "NotasBoletos"
   | "Importacao"
   | "Configuracoes";
 
@@ -235,6 +238,7 @@ const SAVED_PASSWORD_STORAGE_KEY = "jc_bauer_saved_password_v3";
 const THEME_STORAGE_KEY = "jc_bauer_theme_v3";
 const DENSITY_STORAGE_KEY = "jc_bauer_density_v3";
 const CRONOGRAMA_ENTREGA_STORAGE_KEY = "jc_bauer_entrega_empreendimento_v1";
+const NOTAS_BOLETOS_STORAGE_KEY = "jc_bauer_notas_boletos_v1";
 
 interface DiarioObraRegistro {
   id: string;
@@ -2377,6 +2381,42 @@ export default function HomePage() {
     aberto: boolean;
     slide: 0 | 1 | 2;
   }>({ aberto: false, slide: 0 });
+  const [notasBoletos, setNotasBoletos] = useState<NotaFiscalBoleto[]>([]);
+
+  const notasAguardandoSecretariaCount = useMemo(
+    () => notasBoletos.filter((n) => n.status === "Aguardando Lançamento").length,
+    [notasBoletos]
+  );
+
+  const handleSalvarNotaBoleto = (nota: NotaFiscalBoleto, ehNova: boolean) => {
+    setNotasBoletos((prev) => {
+      const novaLista = ehNova
+        ? [nota, ...prev]
+        : prev.map((n) => (n.id === nota.id ? nota : n));
+      try {
+        window.localStorage.setItem(NOTAS_BOLETOS_STORAGE_KEY, JSON.stringify(novaLista));
+      } catch {}
+      salvarChaveSupabase(NOTAS_BOLETOS_STORAGE_KEY, novaLista).catch(() => {});
+      return novaLista;
+    });
+    dispararAviso(
+      `Nota ${nota.protocolo} (${nota.obraNome}) salva como "${nota.status}"!`
+    );
+  };
+
+  const handleExcluirNotaBoleto = (id: string) => {
+    setNotasBoletos((prev) => {
+      const novaLista = prev.filter((n) => n.id !== id);
+      try {
+        window.localStorage.setItem(NOTAS_BOLETOS_STORAGE_KEY, JSON.stringify(novaLista));
+      } catch {}
+      salvarChaveSupabase(NOTAS_BOLETOS_STORAGE_KEY, novaLista, {
+        deletedIds: [id],
+      }).catch(() => {});
+      return novaLista;
+    });
+    dispararAviso("Registro de nota/boleto removido.");
+  };
   const [autopilotConfig, setAutopilotConfig] = useState<AutopilotConfig>(DEFAULT_AUTOPILOT_CONFIG);
   const [autopilotLogs, setAutopilotLogs] = useState<AutopilotLogEntry[]>([]);
 
@@ -3220,6 +3260,14 @@ export default function HomePage() {
         } catch {}
       }
 
+      const savedNotas = window.localStorage.getItem(NOTAS_BOLETOS_STORAGE_KEY);
+      if (savedNotas) {
+        try {
+          const parsedNotas = JSON.parse(savedNotas);
+          if (Array.isArray(parsedNotas)) setNotasBoletos(parsedNotas);
+        } catch {}
+      }
+
       const savedRemember = window.localStorage.getItem(REMEMBER_ME_STORAGE_KEY);
       const deveLembrar = savedRemember !== "false"; // padrão ativo para conforto do usuário
       setLembrarConectado(deveLembrar);
@@ -3408,6 +3456,15 @@ export default function HomePage() {
                 window.localStorage.setItem(
                   ESTOQUE_STORAGE_KEY,
                   JSON.stringify(cleanEst)
+                );
+              } catch {}
+            }
+            if (Array.isArray(dadosNuvem[NOTAS_BOLETOS_STORAGE_KEY])) {
+              setNotasBoletos(dadosNuvem[NOTAS_BOLETOS_STORAGE_KEY]);
+              try {
+                window.localStorage.setItem(
+                  NOTAS_BOLETOS_STORAGE_KEY,
+                  JSON.stringify(dadosNuvem[NOTAS_BOLETOS_STORAGE_KEY])
                 );
               } catch {}
             }
@@ -4082,8 +4139,25 @@ CREATE POLICY "Acesso publico comparativos" ON public.comparativos FOR ALL USING
         PROCESSOS_COTACOES_STORAGE_KEY,
         OBRAS_STORAGE_KEY,
         FORNECEDORES_STORAGE_KEY,
+        NOTAS_BOLETOS_STORAGE_KEY,
       ]);
       if (!mudancas) return;
+
+      if (Array.isArray(mudancas[NOTAS_BOLETOS_STORAGE_KEY])) {
+        setNotasBoletos(mudancas[NOTAS_BOLETOS_STORAGE_KEY]);
+        try {
+          window.localStorage.setItem(
+            NOTAS_BOLETOS_STORAGE_KEY,
+            JSON.stringify(mudancas[NOTAS_BOLETOS_STORAGE_KEY])
+          );
+        } catch {}
+        if (autopilotConfig.autoNotificacoesDesktop) {
+          dispararNotificacaoNativa(
+            "Nova Nota Fiscal recebida da Obra",
+            "Uma foto de Nota/Boleto foi enviada pelo canteiro e está na fila da secretária."
+          );
+        }
+      }
 
       if (Array.isArray(mudancas[ORDENS_STORAGE_KEY]) && mudancas[ORDENS_STORAGE_KEY].length > 0) {
         setOrdens(mudancas[ORDENS_STORAGE_KEY]);
@@ -11097,6 +11171,8 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
     Medicoes: "Contratos & Medi\u00E7\u00F5es",
     Orcamento: "Or\u00E7amento da Obra",
     Logistica: "Calend\u00E1rio de Cargas",
+    EntregaObra: "Entrega do Empreendimento",
+    NotasBoletos: "Notas Fiscais & Boletos por Obra",
     Importacao: "Importa\u00E7\u00E3o de Planilhas",
     Configuracoes: "Configura\u00E7\u00F5es",
   };
@@ -11480,6 +11556,12 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                       id: "Ordens" as TabId,
                       label: "Ordens de Compra",
                       iconPath: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z",
+                    },
+                    {
+                      id: "NotasBoletos" as TabId,
+                      label: "Notas & Boletos (QR)",
+                      badge: notasAguardandoSecretariaCount > 0 ? `${notasAguardandoSecretariaCount} fila` : "NOVO",
+                      iconPath: "M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z",
                     },
                     {
                       id: "Estoque" as TabId,
@@ -17451,6 +17533,22 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
               </div>
             );
           })()}
+
+          {/* ============================================================= */}
+          {/* ABA: NOTAS FISCAIS & BOLETOS POR OBRA (QR CODE + SECRETÁRIA)  */}
+          {/* ============================================================= */}
+          {activeTab === "NotasBoletos" && (
+            <NotasBoletosView
+              notas={notasBoletos}
+              obras={obras}
+              ordens={ordens}
+              obraFiltro={obraFiltro}
+              categoriasConstrucao={CATEGORIAS_CONSTRUCAO}
+              usuarioNome={usuarioLogado?.nome || settings.userName}
+              onSalvarNota={handleSalvarNotaBoleto}
+              onExcluirNota={handleExcluirNotaBoleto}
+            />
+          )}
 
           {/* ============================================================= */}
           {/* ABA: PAINEL DE ENTREGA DO EMPREENDIMENTO & ACABAMENTOS        */}

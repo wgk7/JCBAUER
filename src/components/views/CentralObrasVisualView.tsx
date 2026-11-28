@@ -955,6 +955,12 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
         {[
           {
+            label: "Notas & Boletos (QR)",
+            sub: "Rastreio por obra e fila",
+            icon: FileText,
+            action: () => onNavegarAba("NotasBoletos"),
+          },
+          {
             label: "Mapa de Cotações",
             sub: `${processosCotacoes.length} processo(s) ativo(s)`,
             icon: Scale,
@@ -971,12 +977,6 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
             sub: "Logística e entregas",
             icon: Truck,
             action: () => onNavegarAba("Logistica"),
-          },
-          {
-            label: "Telão Executivo 4K",
-            sub: "Sala de Guerra ao vivo",
-            icon: Tv,
-            action: () => onNavegarAba("Telao"),
           },
         ].map((item) => {
           const Icon = item.icon;
