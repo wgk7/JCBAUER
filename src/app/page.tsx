@@ -7117,7 +7117,70 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
   /* ----------------------------------------------------------------------- */
   /* GESTÃO DE MÚLTIPLAS COTAÇÕES SIMULTÂNEAS (PROCESSOS EM ANDAMENTO)      */
   /* ----------------------------------------------------------------------- */
+  const isTituloGenericoCotacao = (titulo?: string): boolean => {
+    const t = (titulo || "").trim();
+    if (!t) return true;
+    return /^cota[çc][ãa]o\s+de\s+insumos\s*#?\d*$/i.test(t) || /^sem\s+t[íi]tulo$/i.test(t);
+  };
+
+  const obterNomeExibicaoCotacao = (proc: ProcessoCotacao): string => {
+    const tituloLimpo = (proc.titulo || "").trim();
+    if (!isTituloGenericoCotacao(tituloLimpo)) {
+      return tituloLimpo;
+    }
+    const nomesItens = (proc.itens || [])
+      .map((it) => (it?.nome || "").trim())
+      .filter((n) => n.length >= 2);
+    if (nomesItens.length > 0) {
+      const resumo = nomesItens.slice(0, 2).join(", ");
+      const extras = nomesItens.length > 2 ? ` (+${nomesItens.length - 2})` : "";
+      return `${resumo}${extras}`;
+    }
+    return tituloLimpo || "Sem nome definido";
+  };
+
+  const handleRenomearCotacaoRapido = (proc: ProcessoCotacao) => {
+    const sugestao = isTituloGenericoCotacao(proc.titulo)
+      ? obterNomeExibicaoCotacao(proc)
+      : proc.titulo;
+    const novoNome = window.prompt(
+      `Digite o nome/objeto para identificar a cotação ${proc.codigo} (Ex: Hidráulica 3º Pavimento, Aço CA-50):`,
+      sugestao === "Sem nome definido" ? "" : sugestao
+    );
+    if (novoNome === null) return;
+    const limpo = novoNome.trim();
+    if (!limpo) {
+      dispararAviso("O nome da cotação é obrigatório para facilitar a localização.");
+      return;
+    }
+    setProcessosCotacoes((prev) => {
+      const novaLista = prev.map((p) =>
+        p.id === proc.id ? { ...p, titulo: limpo } : p
+      );
+      try {
+        window.localStorage.setItem(PROCESSOS_COTACOES_STORAGE_KEY, JSON.stringify(novaLista));
+      } catch {}
+      salvarChaveSupabase(PROCESSOS_COTACOES_STORAGE_KEY, novaLista).catch(() => {});
+      return novaLista;
+    });
+    if (cotacaoAtivaId === proc.id) {
+      setComparativoTitulo(limpo);
+    }
+    dispararAviso(`Cotação ${proc.codigo} renomeada para "${limpo}"!`);
+  };
+
   const handleCriarNovaCotacao = () => {
+    const nomeInformado = window.prompt(
+      "Nome / Objeto da Nova Cotação (OBRIGATÓRIO):\nEx: Hidráulica 3º Pavimento, Aço e Cimento Laje, Elétrica Ebenezer...",
+      ""
+    );
+    if (nomeInformado === null) return; // usuário cancelou
+    const tituloLimpo = nomeInformado.trim();
+    if (!tituloLimpo || tituloLimpo.length < 3) {
+      dispararAviso("Obrigatório informar um nome claro (mínimo 3 letras) para criar a nova cotação.");
+      return;
+    }
+
     const anoAtual = new Date().getFullYear();
     const proximoSeq = processosCotacoes.length + 1;
     const codigo = `COT-${anoAtual}-${String(proximoSeq).padStart(3, "0")}`;
@@ -7125,7 +7188,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
     const nova: ProcessoCotacao = {
       id: `cot-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       codigo,
-      titulo: `Cotação de Insumos #${String(proximoSeq).padStart(3, "0")}`,
+      titulo: tituloLimpo,
       obraId: comparativoObraId || (obras[0]?.id ?? ""),
       obraNome:
         obras.find((o) => o.id === comparativoObraId)?.nome ||
@@ -13073,6 +13136,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                       <div className="flex items-center gap-2">
                         {demandasLinhaEspera.slice(0, 3).map((proc) => {
                           const isAtiva = cotacaoAtivaId === proc.id;
+                          const nomeExib = obterNomeExibicaoCotacao(proc);
                           return (
                             <button
                               key={proc.id}
@@ -13083,10 +13147,10 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                                   ? "bg-slate-900 text-amber-300 font-bold shadow-2xs"
                                   : "bg-white hover:bg-amber-100/80 text-slate-700 border border-amber-300/60"
                               }`}
-                              title={`Carregar ${proc.codigo} - ${proc.titulo}`}
+                              title={`Carregar ${proc.codigo} - ${nomeExib}`}
                             >
                               <span className="font-mono text-[10px] font-bold">{proc.codigo}</span>
-                              <span className="truncate max-w-[110px]">{proc.titulo}</span>
+                              <span className="truncate max-w-[140px]">{nomeExib}</span>
                               {isAtiva && <span className="text-amber-400">✓</span>}
                             </button>
                           );
@@ -13105,6 +13169,13 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                       <div className="p-3.5 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 bg-white/60 border-t border-amber-200/70">
                         {demandasLinhaEspera.map((proc) => {
                           const isAtiva = cotacaoAtivaId === proc.id;
+                          const nomeExib = obterNomeExibicaoCotacao(proc);
+                          const semNomeReal = isTituloGenericoCotacao(proc.titulo);
+                          const previaItens = (proc.itens || [])
+                            .map((it) => (it?.nome || "").trim())
+                            .filter((n) => n.length >= 2)
+                            .slice(0, 3)
+                            .join(" • ");
                           return (
                             <div
                               key={proc.id}
@@ -13114,21 +13185,51 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                                   : "bg-white text-slate-900 border-amber-200 hover:border-amber-400"
                               }`}
                             >
-                              <div className="flex items-start justify-between gap-1 mb-1.5">
-                                <div>
-                                  <span
-                                    className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
-                                      isAtiva ? "bg-amber-400 text-slate-950" : "bg-amber-100 text-amber-900"
-                                    }`}
-                                  >
-                                    {proc.codigo}
-                                  </span>
-                                  <div className="font-bold text-xs mt-1 truncate max-w-[200px]">
-                                    {proc.titulo}
+                              <div className="flex items-start justify-between gap-2 mb-1.5">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                                        isAtiva ? "bg-amber-400 text-slate-950" : "bg-amber-100 text-amber-900"
+                                      }`}
+                                    >
+                                      {proc.codigo}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleRenomearCotacaoRapido(proc);
+                                      }}
+                                      className={`text-[10px] font-bold px-1.5 py-0.5 rounded transition cursor-pointer ${
+                                        isAtiva
+                                          ? "bg-white/10 hover:bg-white/20 text-amber-300"
+                                          : "bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-900"
+                                      }`}
+                                      title="Renomear esta cotação para facilitar a busca"
+                                    >
+                                      ✎ Renomear
+                                    </button>
                                   </div>
+                                  <div
+                                    className="font-bold text-xs mt-1.5 leading-snug line-clamp-2"
+                                    title={nomeExib}
+                                  >
+                                    {nomeExib}
+                                  </div>
+                                  {semNomeReal && previaItens && (
+                                    <div className={`text-[10px] mt-0.5 ${isAtiva ? "text-amber-300/80" : "text-amber-700"}`}>
+                                      Identificado pelos itens • clique em Renomear p/ nomear
+                                    </div>
+                                  )}
+                                  {!semNomeReal && previaItens && (
+                                    <div className={`text-[10px] mt-0.5 truncate ${isAtiva ? "text-slate-400" : "text-slate-500"}`} title={previaItens}>
+                                      Itens: {previaItens}
+                                    </div>
+                                  )}
                                 </div>
                                 <span
-                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
                                     proc.urgencia === "Crítica - Obra Parada"
                                       ? "bg-rose-500 text-white"
                                       : proc.urgencia === "Alta"
@@ -13353,21 +13454,31 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                         <select
                           value={cotacaoAtivaId}
                           onChange={(e) => handleTrocarCotacaoAtiva(e.target.value)}
-                          className="bg-slate-100 hover:bg-slate-200/80 border border-slate-300 font-bold text-xs text-slate-900 rounded-md px-2.5 py-1 outline-none cursor-pointer truncate max-w-[260px]"
+                          className="bg-slate-100 hover:bg-slate-200/80 border border-slate-300 font-bold text-xs text-slate-900 rounded-md px-2.5 py-1 outline-none cursor-pointer truncate max-w-[280px]"
                         >
                           {processosCotacoes.map((c) => (
                             <option key={c.id} value={c.id}>
-                              {c.codigo} • {c.titulo || "Sem Título"} ({c.status})
+                              {c.codigo} • {obterNomeExibicaoCotacao(c)} ({c.status})
                             </option>
                           ))}
                         </select>
+                        {isTituloGenericoCotacao(comparativoTitulo) && (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold shrink-0">
+                            Nome obrigatório
+                          </span>
+                        )}
                       </div>
                       <input
                         type="text"
+                        required
                         value={comparativoTitulo}
                         onChange={(e) => setComparativoTitulo(e.target.value)}
-                        placeholder="Título / Objeto da Cotação (Ex: Aço CA-50 e Vergalhões)"
-                        className="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-200 focus:border-slate-800 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-900 transition outline-none"
+                        placeholder="OBRIGATÓRIO: Nome / Objeto da Cotação (Ex: Hidráulica 3º Pavimento, Aço CA-50)"
+                        className={`w-full rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-900 transition outline-none border ${
+                          isTituloGenericoCotacao(comparativoTitulo)
+                            ? "bg-amber-50 border-amber-400 focus:border-amber-600 ring-1 ring-amber-300"
+                            : "bg-slate-50 hover:bg-white focus:bg-white border-slate-200 focus:border-slate-800"
+                        }`}
                       />
                     </div>
 
