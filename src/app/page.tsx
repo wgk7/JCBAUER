@@ -18248,27 +18248,27 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
       {/* MODAL 5: VISUALIZAR PEDIDO / ORDEM DE COMPRA (ABA 4)              */}
       {/* ================================================================= */}
       {ordemVisualizarModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-xl border border-slate-300 max-w-3xl w-full p-6 shadow-2xl space-y-5 my-6">
-            <div className="no-print flex items-center justify-between border-b border-slate-200 pb-3">
-              <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+        <div className="fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl border border-slate-300 max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+            <div className="no-print shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-5 py-3">
+              <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>
                 Pedido Formal de Compra — {ordemVisualizarModal.numeroOc}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => handleGerarOrdemCompraPDF(ordemVisualizarModal)}
-                  className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap cursor-pointer"
                 >
-                  <span>🖨️</span> Imprimir OC Oficial (PDF)
+                  <span>🖨️</span> Imprimir OC (PDF)
                 </button>
                 <button
                   type="button"
                   onClick={() => handleGerarRomaneioRecebimentoPDF(ordemVisualizarModal)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-800 text-xs font-semibold flex items-center gap-1.5 transition"
+                  className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-semibold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer"
                 >
-                  <span>📋</span> Romaneio Cego
+                  <span>📋</span> Romaneio
                 </button>
                 <a
                   href={`https://wa.me/${ordemVisualizarModal.whatsapp}?text=${encodeURIComponent(
@@ -18278,7 +18278,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                   )}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition"
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition whitespace-nowrap"
                 >
                   WhatsApp
                 </a>
@@ -18289,7 +18289,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                     setOrdemVisualizarModal(null);
                     setOrdemEditarModal(oc);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+                  className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap cursor-pointer"
                 >
                   <span>✏️</span> Editar
                 </button>
@@ -18298,20 +18298,22 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                   onClick={() => {
                     handleExcluirOrdem(ordemVisualizarModal.id, ordemVisualizarModal.numeroOc);
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition"
+                  className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition whitespace-nowrap cursor-pointer"
                 >
                   <span>🗑️</span> Excluir
                 </button>
                 <button
                   type="button"
                   onClick={() => setOrdemVisualizarModal(null)}
-                  className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold transition"
+                  className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-semibold transition whitespace-nowrap cursor-pointer"
                 >
                   Fechar
                 </button>
               </div>
             </div>
 
+            {/* Corpo rolável da Ordem de Compra (funciona em 100% de zoom mesmo com dezenas de itens) */}
+            <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-5">
             {/* Cabeçalho da OC com Logomarca Oficial JC BAUER */}
             <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4">
               <div className="flex items-center gap-3.5">
@@ -18467,6 +18469,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                 </span>
               </div>
             )}
+            </div>
           </div>
         </div>
       )}
