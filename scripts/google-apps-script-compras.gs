@@ -1,19 +1,20 @@
 // ============================================================================
 // INTEGRAÇÃO AUTOMÁTICA: GOOGLE SHEETS -> SISTEMA JC BAUER (SUPABASE)
-// 100% Gratuito | Somente pedidos >= 01/10/2026 e em aberto (SOLICITADO)
+// 100% Gratuito | Pedidos em aberto (SOLICITADO) >= 01/10/2026
+// Detecta automaticamente a opção exata da lista suspensa (ex: ORÇANDO / ANALISANDO / EM COTAÇÃO)
 // ============================================================================
 
 const CONFIG = {
   SUPABASE_URL: "https://vetuphedvhpvhoassnwz.supabase.co",
   SUPABASE_ANON_KEY: "sb_publishable_tsBEF9j8kYzaoQvhL-PXXA_ig6kakut",
   STATUS_ENTRADA: "SOLICITADO",
-  STATUS_APOS_ENVIO: "EM COTAÇÃO",
+  // Preferência de status após envio (o script detecta automaticamente a grafia exata da sua lista suspensa!)
+  STATUS_APOS_ENVIO: "ORÇANDO",
   // Somente pedidos com DATA igual ou posterior a 01/10/2026 (ano, mês 1-12, dia)
   DATA_MINIMA_ANO: 2026,
   DATA_MINIMA_MES: 10,
   DATA_MINIMA_DIA: 1,
-  // Abas de anos anteriores (ex.: "EBENEZER 25", "EFRATA 25") são ignoradas automaticamente.
-  // Se quiser ignorar mais alguma aba pelo nome exato, adicione nesta lista:
+  // Abas de anos anteriores são ignoradas automaticamente
   ABAS_IGNORADAS: ["EBENEZER 25", "EFRATA 25"],
   TIMEZONE: "America/Sao_Paulo",
 };
@@ -31,9 +32,6 @@ function onOpen() {
     .addToUi();
 }
 
-/**
- * Permite conferir quais pedidos >= 01/11/2026 seriam enviados antes de enviar de fato
- */
 function simularLeituraPedidos() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const props = PropertiesService.getDocumentProperties();
@@ -41,7 +39,7 @@ function simularLeituraPedidos() {
   const coleta = coletarItensElegiveis_(ss, enviadosMap);
   const ui = SpreadsheetApp.getUi();
 
-  if (coleta.itens.length === 0) {
+  if (coleta.itens.length === 0 && coleta.jaEnviadosParaCorrigirStatus.length === 0) {
     ui.alert(
       "Simulação JC Bauer",
       "Nenhum pedido em aberto ('" + CONFIG.STATUS_ENTRADA + "') encontrado a partir de 01/10/2026.\n\n" +
@@ -60,16 +58,21 @@ function simularLeituraPedidos() {
   }
 
   const linhasResumo = Object.keys(resumoPorAba).map(function (aba) {
-    return "• " + aba + ": " + resumoPorAba[aba] + " item(ns)";
+    return "• " + aba + ": " + resumoPorAba[aba] + " item(ns) novo(s)";
   });
 
   ui.alert(
     "Simulação JC Bauer (prontos para envio)",
-    "Total de itens em aberto encontrados (>= 01/10/2026): " +
+    "Total de itens novos encontrados (>= 01/10/2026): " +
       coleta.itens.length +
-      "\n\n" +
-      linhasResumo.join("\n") +
-      "\n\n• Abas antigas ignoradas: " +
+      "\n" +
+      (linhasResumo.length > 0 ? "\n" + linhasResumo.join("\n") + "\n" : "") +
+      (coleta.jaEnviadosParaCorrigirStatus.length > 0
+        ? "\n• Pedidos já enviados antes que terão o status corrigido na planilha: " +
+          coleta.jaEnviadosParaCorrigirStatus.length +
+          "\n"
+        : "") +
+      "\n• Abas antigas ignoradas: " +
       (coleta.abasIgnoradas.join(", ") || "nenhuma") +
       "\n• Ignorados por data < 01/10/2026: " +
       coleta.ignoradosPorData,
@@ -84,7 +87,7 @@ function enviarPedidosParaCotacaoManual() {
     ui.alert("Erro na integração JC Bauer", resultado.erro, ui.ButtonSet.OK);
     return;
   }
-  if (resultado.totalItens === 0) {
+  if (resultado.totalItens === 0 && resultado.linhasAtualizadas === 0) {
     ui.alert(
       "JC Bauer Compras",
       "Nenhum pedido novo em aberto encontrado a partir de 01/10/2026 com status '" +
@@ -97,17 +100,15 @@ function enviarPedidosParaCotacaoManual() {
 
   let msg =
     "Integração concluída!\n\n" +
-    "• Solicitações criadas no sistema: " + resultado.totalScs + "\n" +
-    "• Itens enviados para cotação: " + resultado.totalItens + "\n" +
-    "• Linhas atualizadas para '" + CONFIG.STATUS_APOS_ENVIO + "': " + resultado.linhasAtualizadas;
+    "• Novas solicitações enviadas ao sistema: " + resultado.totalScs + "\n" +
+    "• Novos itens enviados para cotação: " + resultado.totalItens + "\n" +
+    "• Linhas atualizadas na planilha: " + resultado.linhasAtualizadas +
+    (resultado.statusUsado ? " (para '" + resultado.statusUsado + "')" : "");
 
   if (resultado.avisoValidacao) {
     msg +=
-      "\n\nAviso: Algumas células da coluna ANALISE não aceitaram o texto '" +
-      CONFIG.STATUS_APOS_ENVIO +
-      "' por causa da lista suspensa. Adicione a opção '" +
-      CONFIG.STATUS_APOS_ENVIO +
-      "' na lista suspensa da coluna C (os itens já foram salvos sem risco de duplicação).";
+      "\n\nAviso: A lista suspensa da coluna ANALISE não tinha uma opção compatível. Opções encontradas na lista: " +
+      (resultado.opcoesDetectadas || "não detectadas");
   }
 
   ui.alert("JC Bauer Compras", msg, ui.ButtonSet.OK);
@@ -126,138 +127,153 @@ function enviarPedidosParaCotacao(modoManual) {
 
     const coleta = coletarItensElegiveis_(ss, enviadosMap);
     const itensEncontrados = coleta.itens;
+    const paraCorrigirStatus = coleta.jaEnviadosParaCorrigirStatus;
 
-    if (itensEncontrados.length === 0) {
-      Logger.log("Nenhum pedido novo elegível (>= 01/11/2026).");
+    if (itensEncontrados.length === 0 && paraCorrigirStatus.length === 0) {
+      Logger.log("Nenhum pedido novo elegível (>= 01/10/2026).");
       return { totalScs: 0, totalItens: 0, linhasAtualizadas: 0, erro: null };
     }
 
-    const obrasAtuais = lerChaveSupabase_("jc_bauer_obras_v3") || [];
-    const solicitacoesAtuais = lerChaveSupabase_("jc_bauer_solicitacoes_v3") || [];
+    let novasScsCount = 0;
 
-    // Agrupa itens por Obra + Data + Solicitante + Finalidade (1 SC por grupo)
-    const grupos = {};
-    const ordemGrupos = [];
-    for (let k = 0; k < itensEncontrados.length; k++) {
-      const it = itensEncontrados[k];
-      const chaveGrupo =
-        normalizarTexto_(it.obraNomeLimpo) +
-        "|" +
-        it.dataAbertura +
-        "|" +
-        normalizarTexto_(it.solicitante) +
-        "|" +
-        normalizarTexto_(it.finalidade || "geral");
+    if (itensEncontrados.length > 0) {
+      const obrasAtuais = lerChaveSupabase_("jc_bauer_obras_v3") || [];
+      const solicitacoesAtuais = lerChaveSupabase_("jc_bauer_solicitacoes_v3") || [];
 
-      if (!grupos[chaveGrupo]) {
-        grupos[chaveGrupo] = [];
-        ordemGrupos.push(chaveGrupo);
-      }
-      grupos[chaveGrupo].push(it);
-    }
+      const grupos = {};
+      const ordemGrupos = [];
+      for (let k = 0; k < itensEncontrados.length; k++) {
+        const it = itensEncontrados[k];
+        const chaveGrupo =
+          normalizarTexto_(it.obraNomeLimpo) +
+          "|" +
+          it.dataAbertura +
+          "|" +
+          normalizarTexto_(it.solicitante) +
+          "|" +
+          normalizarTexto_(it.finalidade || "geral");
 
-    let obrasAlteradas = false;
-    const novasScs = [];
-    const agora = new Date();
-    const anoAtual = Utilities.formatDate(agora, CONFIG.TIMEZONE, "yyyy");
-    const horarioFmt =
-      Utilities.formatDate(agora, CONFIG.TIMEZONE, "dd/MM/yyyy") +
-      " às " +
-      Utilities.formatDate(agora, CONFIG.TIMEZONE, "HH:mm");
-
-    let seqBase = solicitacoesAtuais.length;
-
-    for (let g = 0; g < ordemGrupos.length; g++) {
-      const lista = grupos[ordemGrupos[g]];
-      const primeiro = lista[0];
-
-      let obra = encontrarObra_(obrasAtuais, primeiro.obraNomeLimpo);
-      if (!obra) {
-        const slug = normalizarTexto_(primeiro.obraNomeLimpo).replace(/[^a-z0-9]+/g, "-");
-        obra = {
-          id: "obra-sheets-" + (slug || Date.now()),
-          nome: primeiro.obraNomeLimpo,
-          sigla: primeiro.obraNomeLimpo.substring(0, 3).toUpperCase(),
-          endereco: "Cadastrada via Planilha Google",
-          engenheiro: primeiro.solicitante,
-        };
-        obrasAtuais.push(obra);
-        obrasAlteradas = true;
-      }
-
-      seqBase++;
-      const scTimestamp = Date.now() + g;
-      const codigoSc = "SC-" + anoAtual + "-" + String(seqBase).padStart(4, "0");
-
-      const temUrgencia = lista.some(function (x) {
-        const p = normalizarTexto_(x.prazo);
-        return (
-          p.indexOf("urg") !== -1 ||
-          p.indexOf("imed") !== -1 ||
-          p.indexOf("hoje") !== -1 ||
-          p.indexOf("crit") !== -1
-        );
-      });
-
-      const itensSc = lista.map(function (item, idx) {
-        const obsPartes = [];
-        if (item.finalidade) obsPartes.push(item.finalidade);
-        if (item.prazo && normalizarTexto_(item.prazo) !== "aguardar") {
-          obsPartes.push("Prazo: " + item.prazo);
+        if (!grupos[chaveGrupo]) {
+          grupos[chaveGrupo] = [];
+          ordemGrupos.push(chaveGrupo);
         }
-        obsPartes.push("Planilha: " + item.sheetName + " (Linha " + item.rowNumber + ")");
+        grupos[chaveGrupo].push(it);
+      }
 
-        return {
-          id: "it-sheets-" + scTimestamp + "-" + idx,
-          codigo: "PLN-" + String(item.rowNumber).padStart(3, "0"),
-          descricao: item.produto,
-          unidade: item.unidade,
-          quantidade: item.quantidade,
-          orcamentoUnitario: 0,
-          observacaoObra: obsPartes.join(" • "),
-        };
-      });
+      let obrasAlteradas = false;
+      const novasScs = [];
+      const agora = new Date();
+      const anoAtual = Utilities.formatDate(agora, CONFIG.TIMEZONE, "yyyy");
+      const horarioFmt =
+        Utilities.formatDate(agora, CONFIG.TIMEZONE, "dd/MM/yyyy") +
+        " às " +
+        Utilities.formatDate(agora, CONFIG.TIMEZONE, "HH:mm");
 
-      const categoriaFinal = primeiro.finalidade
-        ? primeiro.finalidade.substring(0, 48)
-        : "Planilha Google (" + primeiro.sheetName + ")";
+      let seqBase = solicitacoesAtuais.length;
 
-      novasScs.push({
-        id: "sc-sheets-" + scTimestamp,
-        codigo: codigoSc,
-        obraId: obra.id,
-        categoria: categoriaFinal,
-        solicitante: primeiro.solicitante,
-        solicitanteCargo: "Engenheiro",
-        urgencia: temUrgencia ? "Alta" : "Normal",
-        dataNecessaria: primeiro.dataNecessaria || "",
-        dataAbertura: primeiro.dataAbertura,
-        horarioPedido: horarioFmt,
-        origemCanteiro: true,
-        novoAlertaAdmin: true,
-        status: "Enviado / Aguardando Compras",
-        itens: itensSc,
-        propostas: [],
-      });
+      for (let g = 0; g < ordemGrupos.length; g++) {
+        const lista = grupos[ordemGrupos[g]];
+        const primeiro = lista[0];
+
+        let obra = encontrarObra_(obrasAtuais, primeiro.obraNomeLimpo);
+        if (!obra) {
+          const slug = normalizarTexto_(primeiro.obraNomeLimpo).replace(/[^a-z0-9]+/g, "-");
+          obra = {
+            id: "obra-sheets-" + (slug || Date.now()),
+            nome: primeiro.obraNomeLimpo,
+            sigla: primeiro.obraNomeLimpo.substring(0, 3).toUpperCase(),
+            endereco: "Cadastrada via Planilha Google",
+            engenheiro: primeiro.solicitante,
+          };
+          obrasAtuais.push(obra);
+          obrasAlteradas = true;
+        }
+
+        seqBase++;
+        const scTimestamp = Date.now() + g;
+        const codigoSc = "SC-" + anoAtual + "-" + String(seqBase).padStart(4, "0");
+
+        const temUrgencia = lista.some(function (x) {
+          const p = normalizarTexto_(x.prazo);
+          return (
+            p.indexOf("urg") !== -1 ||
+            p.indexOf("imed") !== -1 ||
+            p.indexOf("hoje") !== -1 ||
+            p.indexOf("crit") !== -1
+          );
+        });
+
+        const itensSc = lista.map(function (item, idx) {
+          const obsPartes = [];
+          if (item.finalidade) obsPartes.push(item.finalidade);
+          if (item.prazo && normalizarTexto_(item.prazo) !== "aguardar") {
+            obsPartes.push("Prazo: " + item.prazo);
+          }
+          obsPartes.push("Planilha: " + item.sheetName + " (Linha " + item.rowNumber + ")");
+
+          return {
+            id: "it-sheets-" + scTimestamp + "-" + idx,
+            codigo: "PLN-" + String(item.rowNumber).padStart(3, "0"),
+            descricao: item.produto,
+            unidade: item.unidade,
+            quantidade: item.quantidade,
+            orcamentoUnitario: 0,
+            observacaoObra: obsPartes.join(" • "),
+          };
+        });
+
+        const categoriaFinal = primeiro.finalidade
+          ? primeiro.finalidade.substring(0, 48)
+          : "Planilha Google (" + primeiro.sheetName + ")";
+
+        novasScs.push({
+          id: "sc-sheets-" + scTimestamp,
+          codigo: codigoSc,
+          obraId: obra.id,
+          categoria: categoriaFinal,
+          solicitante: primeiro.solicitante,
+          solicitanteCargo: "Engenheiro",
+          urgencia: temUrgencia ? "Alta" : "Normal",
+          dataNecessaria: primeiro.dataNecessaria || "",
+          dataAbertura: primeiro.dataAbertura,
+          horarioPedido: horarioFmt,
+          origemCanteiro: true,
+          novoAlertaAdmin: true,
+          status: "Enviado / Aguardando Compras",
+          itens: itensSc,
+          propostas: [],
+        });
+      }
+
+      if (obrasAlteradas) {
+        salvarChaveSupabase_("jc_bauer_obras_v3", obrasAtuais);
+      }
+      const listaFinalSolicitacoes = novasScs.concat(solicitacoesAtuais);
+      salvarChaveSupabase_("jc_bauer_solicitacoes_v3", listaFinalSolicitacoes);
+      novasScsCount = novasScs.length;
     }
 
-    if (obrasAlteradas) {
-      salvarChaveSupabase_("jc_bauer_obras_v3", obrasAtuais);
-    }
-    const listaFinalSolicitacoes = novasScs.concat(solicitacoesAtuais);
-    salvarChaveSupabase_("jc_bauer_solicitacoes_v3", listaFinalSolicitacoes);
-
+    // Atualiza coluna ANALISE tanto dos novos quanto dos que já haviam sido enviados mas ainda estavam como SOLICITADO
+    const todosParaAtualizarStatus = itensEncontrados.concat(paraCorrigirStatus);
     let linhasAtualizadas = 0;
     let avisoValidacao = false;
+    let statusUsado = "";
+    let opcoesDetectadas = "";
 
-    for (let m = 0; m < itensEncontrados.length; m++) {
-      const item = itensEncontrados[m];
+    for (let m = 0; m < todosParaAtualizarStatus.length; m++) {
+      const item = todosParaAtualizarStatus[m];
       enviadosMap[item.assinaturaLinha] = new Date().toISOString();
 
       try {
         const sh = ss.getSheetByName(item.sheetName);
         if (sh) {
-          sh.getRange(item.rowNumber, item.colAnalise1Based).setValue(CONFIG.STATUS_APOS_ENVIO);
+          const celula = sh.getRange(item.rowNumber, item.colAnalise1Based);
+          const resolucao = resolverStatusDestino_(celula);
+          if (resolucao.opcoes.length > 0 && !opcoesDetectadas) {
+            opcoesDetectadas = resolucao.opcoes.join(", ");
+          }
+          celula.setValue(resolucao.valor);
+          statusUsado = resolucao.valor;
           linhasAtualizadas++;
         }
       } catch (errCelula) {
@@ -273,13 +289,16 @@ function enviarPedidosParaCotacao(modoManual) {
       }
     }
 
+    SpreadsheetApp.flush();
     salvarMapaEnviados_(props, enviadosMap);
 
     return {
-      totalScs: novasScs.length,
+      totalScs: novasScsCount,
       totalItens: itensEncontrados.length,
       linhasAtualizadas: linhasAtualizadas,
+      statusUsado: statusUsado,
       avisoValidacao: avisoValidacao,
+      opcoesDetectadas: opcoesDetectadas,
       erro: null,
     };
   } catch (e) {
@@ -288,6 +307,80 @@ function enviarPedidosParaCotacao(modoManual) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/**
+ * Lê a validação de dados (lista suspensa) da própria célula ANALISE e escolhe a grafia exata aceita
+ * (ex.: "ORÇANDO", "ORÇANDO / ANALISANDO", "ANALISANDO", "EM COTAÇÃO", etc.)
+ */
+function resolverStatusDestino_(celula) {
+  let opcoes = [];
+  try {
+    const rule = celula.getDataValidation();
+    if (rule) {
+      const tipo = rule.getCriteriaType();
+      const args = rule.getCriteriaValues();
+      if (tipo === SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST && Array.isArray(args[0])) {
+        opcoes = args[0].map(function (v) { return String(v || "").trim(); }).filter(Boolean);
+      } else if (tipo === SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE && args[0]) {
+        const vals = args[0].getValues();
+        for (let r = 0; r < vals.length; r++) {
+          for (let c = 0; c < vals[r].length; c++) {
+            const s = String(vals[r][c] || "").trim();
+            if (s) opcoes.push(s);
+          }
+        }
+      }
+    }
+  } catch (e) {
+    // Segue com padrão caso não haja validação
+  }
+
+  if (opcoes.length === 0) {
+    return { valor: CONFIG.STATUS_APOS_ENVIO, opcoes: [] };
+  }
+
+  // 1. Busca exata por prioridade
+  const prioridades = [
+    CONFIG.STATUS_APOS_ENVIO,
+    "ORÇANDO",
+    "ORCANDO",
+    "ORÇANDO E ANALISANDO",
+    "ORÇANDO / ANALISANDO",
+    "ANALISANDO",
+    "EM ANÁLISE",
+    "EM ANALISE",
+    "EM COTAÇÃO",
+    "EM COTACAO",
+    "COTAÇÃO",
+    "COTACAO",
+    "ORÇAMENTO",
+    "ORCAMENTO",
+  ];
+
+  for (let p = 0; p < prioridades.length; p++) {
+    const alvo = normalizarTexto_(prioridades[p]);
+    for (let i = 0; i < opcoes.length; i++) {
+      if (normalizarTexto_(opcoes[i]) === alvo) {
+        return { valor: opcoes[i], opcoes: opcoes };
+      }
+    }
+  }
+
+  // 2. Busca parcial (qualquer opção que contenha "orcand", "orcament", "cotac" ou "analis")
+  for (let i = 0; i < opcoes.length; i++) {
+    const norm = normalizarTexto_(opcoes[i]);
+    if (
+      norm.indexOf("orcand") !== -1 ||
+      norm.indexOf("orcament") !== -1 ||
+      norm.indexOf("cotac") !== -1 ||
+      norm.indexOf("analis") !== -1
+    ) {
+      return { valor: opcoes[i], opcoes: opcoes };
+    }
+  }
+
+  return { valor: CONFIG.STATUS_APOS_ENVIO, opcoes: opcoes };
 }
 
 function coletarItensElegiveis_(ss, enviadosMap) {
@@ -302,6 +395,7 @@ function coletarItensElegiveis_(ss, enviadosMap) {
   ).getTime();
 
   const itens = [];
+  const jaEnviadosParaCorrigirStatus = [];
   const abasLidas = [];
   const abasIgnoradas = [];
   let ignoradosPorData = 0;
@@ -335,7 +429,6 @@ function coletarItensElegiveis_(ss, enviadosMap) {
       if (statusCell !== normalizarTexto_(CONFIG.STATUS_ENTRADA)) continue;
       if (!produto) continue;
 
-      // Validação de data mínima (>= 01/11/2026)
       const dataBruta = row[mapaCol.data];
       const dataObj = parseDataPedido_(dataBruta);
       if (dataObj) {
@@ -352,7 +445,6 @@ function coletarItensElegiveis_(ss, enviadosMap) {
           continue;
         }
       } else if (String(dataBruta || "").trim() !== "") {
-        // Tem texto de data que não pôde ser interpretado: ignora por segurança
         ignoradosPorData++;
         continue;
       }
@@ -368,9 +460,8 @@ function coletarItensElegiveis_(ss, enviadosMap) {
 
       const assinaturaLinha =
         nomeAba + "|" + rowNumber + "|" + normalizarTexto_(produto) + "|" + quantidade;
-      if (enviadosMap[assinaturaLinha]) continue;
 
-      itens.push({
+      const registro = {
         sheetName: nomeAba,
         rowNumber: rowNumber,
         colAnalise1Based: mapaCol.analise + 1,
@@ -384,27 +475,32 @@ function coletarItensElegiveis_(ss, enviadosMap) {
         unidade: unidade,
         finalidade: finalidade,
         dataNecessaria: dataNecessaria,
-      });
+      };
+
+      if (enviadosMap[assinaturaLinha]) {
+        // Já foi enviado ao sistema antes, mas ainda está como SOLICITADO na planilha: corrige só o status sem duplicar!
+        jaEnviadosParaCorrigirStatus.push(registro);
+        continue;
+      }
+
+      itens.push(registro);
     }
   }
 
   return {
     itens: itens,
+    jaEnviadosParaCorrigirStatus: jaEnviadosParaCorrigirStatus,
     abasLidas: abasLidas,
     abasIgnoradas: abasIgnoradas,
     ignoradosPorData: ignoradosPorData,
   };
 }
 
-/**
- * Ignora abas da lista manual ou abas marcadas com ano anterior a 2026 (ex.: "EBENEZER 25", "EFRATA 2025")
- */
 function ehAbaIgnoradaOuAntiga_(nomeAba) {
   const norm = normalizarTexto_(nomeAba);
   for (let i = 0; i < CONFIG.ABAS_IGNORADAS.length; i++) {
     if (normalizarTexto_(CONFIG.ABAS_IGNORADAS[i]) === norm) return true;
   }
-  // Detecta ano de 4 dígitos (2020-2025) ou 2 dígitos no final (20-25)
   const match4 = norm.match(/\b(20\d{2})\b/);
   if (match4 && parseInt(match4[1], 10) < CONFIG.DATA_MINIMA_ANO) {
     return true;
@@ -417,9 +513,6 @@ function ehAbaIgnoradaOuAntiga_(nomeAba) {
   return false;
 }
 
-/**
- * Converte Date, "DD/MM/YYYY", "DD/MM/YY" ou "YYYY-MM-DD" em objeto Date
- */
 function parseDataPedido_(val) {
   if (!val) return null;
   if (Object.prototype.toString.call(val) === "[object Date]" && !isNaN(val.getTime())) {
@@ -428,7 +521,6 @@ function parseDataPedido_(val) {
   const str = String(val).trim();
   if (!str) return null;
 
-  // Formato DD/MM/YYYY ou DD/MM/YY (ex.: 17/11/26 ou 17/11/2026)
   const br = str.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
   if (br) {
     const dia = parseInt(br[1], 10);
@@ -439,7 +531,6 @@ function parseDataPedido_(val) {
     if (!isNaN(d.getTime())) return d;
   }
 
-  // Formato ISO YYYY-MM-DD
   const iso = str.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
   if (iso) {
     const d = new Date(parseInt(iso[1], 10), parseInt(iso[2], 10) - 1, parseInt(iso[3], 10));
