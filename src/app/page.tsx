@@ -13377,7 +13377,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         {demandasLinhaEspera.slice(0, 3).map((proc) => {
                           const isAtiva = cotacaoAtivaId === proc.id;
                           const nomeExib = obterNomeExibicaoCotacao(proc);
@@ -13519,10 +13519,10 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
               })()}
 
               {/* CABEÇALHO UNIFICADO DO WORKSPACE DE COTAÇÕES */}
-              <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs mb-5 overflow-hidden">
+              <div className="bg-white rounded-xl border border-slate-200/80 shadow-xs mb-5 overflow-visible">
                 {/* Linha Superior: Abas do Módulo + Ações Rápidas */}
-                <div className="px-4 py-2.5 bg-slate-50/60 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-3">
-                  <div className="inline-flex p-1 bg-slate-200/60 rounded-lg">
+                <div className="px-4 py-3 bg-slate-50/70 border-b border-slate-200/70 rounded-t-xl flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex flex-wrap p-1 bg-slate-200/60 rounded-lg gap-1">
                     <button
                       type="button"
                       onClick={() => setModoCotacoes("comparativo_rapido")}
@@ -13568,7 +13568,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                   </div>
 
                   {modoCotacoes === "comparativo_rapido" && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={handleCriarNovaCotacao}
@@ -13690,15 +13690,15 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
 
                 {/* Linha Inferior: Metadados da Cotação Ativa (Integrados) */}
                 {modoCotacoes === "comparativo_rapido" && (
-                  <div className="p-3.5 grid grid-cols-1 md:grid-cols-12 gap-3 items-center bg-white">
+                  <div className="p-4 grid grid-cols-1 md:grid-cols-12 gap-3.5 items-end bg-white rounded-b-xl">
                     {/* Cotação Ativa + Título */}
-                    <div className="md:col-span-5 flex flex-col gap-1">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Cotação Ativa:</span>
+                    <div className="md:col-span-5 min-w-0 flex flex-col gap-1.5">
+                      <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider shrink-0">Cotação Ativa:</span>
                         <select
                           value={cotacaoAtivaId}
                           onChange={(e) => handleTrocarCotacaoAtiva(e.target.value)}
-                          className="bg-slate-100 hover:bg-slate-200/80 border border-slate-300 font-bold text-xs text-slate-900 rounded-md px-2.5 py-1 outline-none cursor-pointer truncate max-w-[280px]"
+                          className="bg-slate-100 hover:bg-slate-200/80 border border-slate-300 font-bold text-xs text-slate-900 rounded-md px-2.5 py-1 outline-none cursor-pointer truncate flex-1 min-w-[160px] max-w-full"
                         >
                           {processosCotacoes.map((c) => (
                             <option key={c.id} value={c.id}>
@@ -13908,15 +13908,11 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
 
                   {/* Cards dos Fornecedores Cotados (Ranking + Totais + Ação) */}
                   <div
-                    className={`grid grid-cols-1 sm:grid-cols-2 ${
+                    className={`grid grid-cols-1 md:grid-cols-2 ${
                       comparativoFornecedores.length === 2
                         ? "lg:grid-cols-2"
-                        : comparativoFornecedores.length === 3
-                        ? "lg:grid-cols-3"
-                        : comparativoFornecedores.length === 4
-                        ? "lg:grid-cols-2 xl:grid-cols-4"
-                        : "lg:grid-cols-3 xl:grid-cols-5"
-                    } gap-3.5`}
+                        : "xl:grid-cols-3"
+                    } gap-4`}
                   >
                     {comparativoFornecedores.map((forn, idx) => {
                       const total = resumoComparativo.totais?.[idx] ?? 0;
@@ -13933,7 +13929,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                       return (
                         <div
                           key={idx}
-                          className={`rounded-xl border p-3.5 shadow-xs transition flex flex-col justify-between ${
+                          className={`min-w-0 rounded-xl border p-4 shadow-xs transition flex flex-col justify-between ${
                             isVencedor
                               ? "bg-emerald-50/60 border-emerald-400 ring-2 ring-emerald-500/20"
                               : !statusForn?.isCompleto && (statusForn?.cotados ?? 0) > 0
@@ -14134,7 +14130,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                             </div>
 
                             {/* Frete (CIF / FOB) */}
-                            <div className="bg-slate-50 border border-slate-200 rounded-lg p-2 mb-2 flex items-center justify-between gap-1.5">
+                            <div className="bg-slate-50 border border-slate-200 rounded-lg p-2 mb-2 flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-1.5">
                                 <span className="text-[10px] font-bold text-slate-700">
                                   Frete:
@@ -14177,7 +14173,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                             </div>
 
                             {/* Desconto Comercial (R$) */}
-                            <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-2 mb-2.5 flex items-center justify-between gap-1.5">
+                            <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-2 mb-2.5 flex flex-wrap items-center justify-between gap-2">
                               <div className="flex items-center gap-1">
                                 <span className="text-[10px] font-bold text-emerald-900">
                                   🏷️ Desconto:
@@ -14376,14 +14372,14 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                     </div>
 
                     <div className="overflow-x-auto">
-                      <table className="w-full text-sm border-collapse text-left min-w-[850px]">
+                      <table className="w-full text-sm border-collapse text-left min-w-[960px]">
                         <thead>
                           <tr className="bg-slate-100 border-b border-slate-300 text-xs font-semibold text-slate-700">
-                            <th className="py-2.5 px-3 min-w-[200px]" style={{ width: comparativoFornecedores.length >= 4 ? "22%" : "26%" }}>
+                            <th className="py-3 px-3 min-w-[240px]">
                               Insumo / Material
                             </th>
-                            <th className="py-2.5 px-2 min-w-[95px] w-[10%] text-center">
-                              Qtd & Unidade
+                            <th className="py-3 px-2 min-w-[130px] text-center">
+                              Qtd &amp; Unidade
                             </th>
                             {comparativoFornecedores.map((forn, idx) => {
                               const isWinnerCol =
@@ -14393,7 +14389,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                               return (
                                 <th
                                   key={idx}
-                                  className={`py-2 px-2.5 min-w-[150px] text-right border-l border-slate-200 transition ${
+                                  className={`py-2.5 px-3 min-w-[185px] text-right border-l border-slate-200 transition ${
                                     isWinnerCol
                                       ? "bg-emerald-50/80 text-emerald-950 font-bold border-l-emerald-300"
                                       : ""
@@ -14605,66 +14601,64 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                                               : ""
                                           }`}
                                         >
-                                          <div className="flex flex-col gap-1">
-                                            <div className="flex items-center justify-between gap-1.5">
-                                              {/* Input Preço Unitário */}
-                                              <div className="flex items-center gap-0.5 bg-white border border-slate-300 rounded px-1.5 py-0.5 shadow-2xs focus-within:border-slate-900 focus-within:ring-1 focus-within:ring-slate-900 w-full max-w-[105px]">
-                                                <span className="text-[10px] text-slate-400 font-bold select-none">
-                                                  R$
-                                                </span>
-                                                <input
-                                                  type="number"
-                                                  step="0.01"
-                                                  value={
-                                                    p === 0
-                                                      ? ""
-                                                      : Number((Math.round(p * 100) / 100).toFixed(2))
-                                                  }
-                                                  placeholder="0,00"
-                                                  onChange={(e) =>
-                                                    handleAtualizarPrecoItemComparativo(
-                                                      it.id,
-                                                      cIdx,
-                                                      parseFloat(e.target.value) ||
-                                                        0
-                                                    )
-                                                  }
-                                                  className="w-full text-right text-xs font-black text-slate-900 focus:outline-none tabular-nums placeholder:text-slate-300 placeholder:font-normal"
-                                                />
-                                              </div>
-
-                                              {/* Total do Item */}
-                                              <div className="text-right shrink-0 min-w-[65px]">
-                                                {p > 0 ? (
-                                                  <div
-                                                    className={`text-xs tabular-nums font-bold ${
-                                                      isWinnerItem
-                                                        ? "text-emerald-800 font-black"
-                                                        : "text-slate-800"
-                                                    }`}
-                                                    title={`Total: ${it.quantidade} x ${formatBRL(p)}`}
-                                                  >
-                                                    {formatBRL(tot)}
-                                                  </div>
-                                                ) : (
-                                                  <span
-                                                    className="text-[11px] text-slate-400 font-medium italic select-none"
-                                                    title="Item não cotado por este fornecedor"
-                                                  >
-                                                    —
-                                                  </span>
-                                                )}
-                                              </div>
+                                          <div className="flex flex-col gap-1.5">
+                                            {/* Input Preço Unitário */}
+                                            <div className="flex items-center gap-1 bg-white border border-slate-300 rounded-md px-2 py-1 shadow-2xs focus-within:border-slate-900 focus-within:ring-1 focus-within:ring-slate-900 w-full">
+                                              <span className="text-[10px] text-slate-400 font-bold select-none shrink-0">
+                                                R$
+                                              </span>
+                                              <input
+                                                type="number"
+                                                step="0.01"
+                                                value={
+                                                  p === 0
+                                                    ? ""
+                                                    : Number((Math.round(p * 100) / 100).toFixed(2))
+                                                }
+                                                placeholder="0,00"
+                                                onChange={(e) =>
+                                                  handleAtualizarPrecoItemComparativo(
+                                                    it.id,
+                                                    cIdx,
+                                                    parseFloat(e.target.value) ||
+                                                      0
+                                                  )
+                                                }
+                                                className="w-full min-w-0 text-right text-xs font-black text-slate-900 focus:outline-none tabular-nums placeholder:text-slate-300 placeholder:font-normal"
+                                              />
                                             </div>
 
-                                            {/* Micro-badge de menor preço */}
-                                            {isWinnerItem && (
-                                              <div className="flex justify-end">
-                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-emerald-700 text-white text-[9px] font-extrabold uppercase tracking-tight shadow-2xs">
-                                                  <span>🏆</span> Mais em Conta
+                                            {/* Total do Item + Selo Menor Preço */}
+                                            <div className="flex items-center justify-between gap-1.5 min-h-[18px]">
+                                              {isWinnerItem ? (
+                                                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-700 text-white text-[9px] font-extrabold uppercase tracking-tight shadow-2xs shrink-0">
+                                                  <span>🏆</span> Menor
                                                 </span>
-                                              </div>
-                                            )}
+                                              ) : (
+                                                <span className="text-[10px] text-slate-400 font-medium">
+                                                  Total:
+                                                </span>
+                                              )}
+                                              {p > 0 ? (
+                                                <div
+                                                  className={`text-xs tabular-nums font-bold text-right truncate ${
+                                                    isWinnerItem
+                                                      ? "text-emerald-800 font-black"
+                                                      : "text-slate-800"
+                                                  }`}
+                                                  title={`Total: ${it.quantidade} x ${formatBRL(p)}`}
+                                                >
+                                                  {formatBRL(tot)}
+                                                </div>
+                                              ) : (
+                                                <span
+                                                  className="text-[11px] text-slate-400 font-medium italic select-none"
+                                                  title="Item não cotado por este fornecedor"
+                                                >
+                                                  —
+                                                </span>
+                                              )}
+                                            </div>
                                           </div>
                                         </td>
                                       );
@@ -14830,7 +14824,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
 
                     {/* Barra de Ações Rápidas no Pé da Tabela */}
                     <div className="p-4 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={handleAdicionarItemComparativo}
@@ -14850,7 +14844,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                         )}
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() =>
@@ -14875,6 +14869,8 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                           <span>🖨️</span> Imprimir Relatório Executivo
                         </button>
                       </div>
+                    </div>
+                  </div>
 
                   {/* ============================================================= */}
                   {/* RADAR JC BAUER DE PREÇOS HISTÓRICOS & REFERÊNCIA SINAPI       */}
@@ -14884,7 +14880,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                     const temItens = comparativoItens && comparativoItens.length > 0;
 
                     return (
-                      <div className="bg-gradient-to-r from-slate-900 via-slate-850 to-slate-900 border border-slate-800 rounded-xl p-4 text-white shadow-xl space-y-3">
+                      <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-800 rounded-xl p-4 text-white shadow-xl space-y-3">
                         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-2.5 border-b border-slate-800">
                           <div className="flex items-center gap-2.5">
                             <span className="text-xl">{"🎯"}</span>
@@ -14994,8 +14990,6 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                       </div>
                     );
                   })()}
-                    </div>
-                  </div>
                 </div>
               )}
               {/* MODO 3: PAINEL / CENTRAL DE COTAÇÕES SALVAS */}
@@ -15428,7 +15422,7 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
               </div>
 
               {/* 4 Cards de KPI da Cotação Atual (Regra do Número Único) */}
-              <div className="grid grid-cols-4 gap-4 mb-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
                 <div className="bg-white rounded-lg border border-slate-200 p-4 shadow-sm">
                   <div className="text-xs font-semibold text-slate-500">
                     Orçamento de Referência
