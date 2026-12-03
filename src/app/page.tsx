@@ -1845,6 +1845,7 @@ export default function HomePage() {
   const [painelSubView, setPainelSubView] = useState<
     "infografico" | "solicitacoes"
   >("infografico");
+  const [focarPedidosTick, setFocarPedidosTick] = useState<number>(0);
 
   // Estados do Dashboard Financeiro & BI das Obras
   const [periodoFinanceiro, setPeriodoFinanceiro] = useState<
@@ -2572,6 +2573,94 @@ export default function HomePage() {
       )
     );
     dispararAviso(`Mapa de Cotação ${codigo} montado automaticamente com Top ${fornecedoresSugeridos.length} fornecedores!`);
+    setActiveTab("Cotacoes");
+  };
+
+  const handleAbrirCotacaoDaSc = (sc: SolicitacaoCompra) => {
+    const obraObj = obras.find((o) => o.id === sc.obraId);
+    const obraNome = obraObj?.nome || "Obra";
+
+    // Se já existir cotação vinculada a esta SC, apenas abre ela
+    const existente = processosCotacoes.find(
+      (p) =>
+        p.titulo.includes(sc.codigo) ||
+        p.id === `cot-sc-${sc.id}`
+    );
+
+    if (existente) {
+      isSwitchingCotacaoRef.current = existente.id;
+      setCotacaoAtivaId(existente.id);
+      setComparativoTitulo(existente.titulo);
+      setComparativoObraId(existente.obraId);
+      setComparativoCategoria(existente.categoria);
+      setComparativoFornecedores(existente.fornecedores);
+      setComparativoItens(existente.itens);
+      setActiveTab("Cotacoes");
+      return;
+    }
+
+    const novoId = `cot-sc-${sc.id}`;
+    const numSeq = processosCotacoes.length + 1;
+    const codigo = `COT-${new Date().getFullYear()}-${String(numSeq).padStart(3, "0")}`;
+    const titulo = `${sc.codigo} • ${sc.categoria || "Pedido Planilha"} (${obraNome})`;
+
+    const fornsCotacao: FornecedorCotadoRapido[] = [0, 1, 2].map((idx) => ({
+      nome: `Fornecedor ${idx + 1}`,
+      vendedor: "",
+      telefone: "",
+      prazo: "3 a 5 dias úteis",
+      condicao: "28 DDL",
+      freteTipo: "CIF",
+      freteValor: 0,
+      descontoValor: 0,
+    }));
+
+    const itensCotacao: ItemComparativoRapido[] = (sc.itens || []).map((it, idx) => ({
+      id: `item-sc-${Date.now()}-${idx}`,
+      nome: it.observacaoObra ? `${it.descricao} (${it.observacaoObra})` : it.descricao,
+      quantidade: Number(it.quantidade) || 1,
+      unidade: it.unidade || "UN",
+      preco1: 0,
+      preco2: 0,
+      preco3: 0,
+      precos: [0, 0, 0],
+    }));
+
+    const novoProcesso: ProcessoCotacao = {
+      id: novoId,
+      codigo,
+      titulo,
+      obraId: sc.obraId,
+      obraNome,
+      categoria: sc.categoria || "Insumos da Obra",
+      urgencia: sc.urgencia || "Normal",
+      status: "Aguardando Fornecedores",
+      dataCriacao: new Date().toLocaleDateString("pt-BR"),
+      dataAtualizacao: new Date().toLocaleDateString("pt-BR"),
+      fornecedores: fornsCotacao,
+      itens: itensCotacao,
+    };
+
+    const novosProcessos = [novoProcesso, ...processosCotacoes];
+    isSwitchingCotacaoRef.current = novoId;
+    setProcessosCotacoes(novosProcessos);
+    setCotacaoAtivaId(novoId);
+    setComparativoTitulo(titulo);
+    setComparativoObraId(novoProcesso.obraId);
+    setComparativoCategoria(novoProcesso.categoria);
+    setComparativoFornecedores(fornsCotacao);
+    setComparativoItens(itensCotacao);
+    salvarChaveSupabase(PROCESSOS_COTACOES_STORAGE_KEY, novosProcessos).catch(() => {});
+
+    const novasSc = solicitacoes.map((item) =>
+      item.id === sc.id
+        ? { ...item, status: "Em Cotação" as const, novoAlertaAdmin: false }
+        : item
+    );
+    setSolicitacoes(novasSc);
+    salvarChaveSupabase(SOLICITACOES_STORAGE_KEY, novasSc).catch(() => {});
+
+    dispararAviso(`Cotação ${codigo} aberta com ${itensCotacao.length} item(ns) de ${sc.codigo}!`);
     setActiveTab("Cotacoes");
   };
 
@@ -4188,6 +4277,15 @@ CREATE POLICY "Acesso publico comparativos" ON public.comparativos FOR ALL USING
             "Uma Solicitação de Compra foi criada ou atualizada pela equipe de obra."
           );
         }
+      }
+      if (Array.isArray(mudancas[PROCESSOS_COTACOES_STORAGE_KEY]) && mudancas[PROCESSOS_COTACOES_STORAGE_KEY].length > 0) {
+        setProcessosCotacoes(mudancas[PROCESSOS_COTACOES_STORAGE_KEY]);
+        try {
+          window.localStorage.setItem(
+            PROCESSOS_COTACOES_STORAGE_KEY,
+            JSON.stringify(mudancas[PROCESSOS_COTACOES_STORAGE_KEY])
+          );
+        } catch {}
       }
       if (Array.isArray(mudancas[OBRAS_STORAGE_KEY]) && mudancas[OBRAS_STORAGE_KEY].length > 0) {
         setObras(mudancas[OBRAS_STORAGE_KEY]);
@@ -11792,11 +11890,18 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
             {novosPedidosCanteiroCount > 0 && (
               <button
                 onClick={() => {
+                  const primeiraPendente = solicitacoes.find(
+                    (s) => s.novoAlertaAdmin || s.status === "Enviado / Aguardando Compras"
+                  );
+                  if (obraFiltro !== "ALL" && primeiraPendente && primeiraPendente.obraId !== obraFiltro) {
+                    setObraFiltro(primeiraPendente.obraId);
+                  }
                   setActiveTab("Painel");
                   setPainelSubView("solicitacoes");
+                  setFocarPedidosTick((t) => t + 1);
                 }}
                 className="px-2.5 py-1 rounded-full bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-1.5 shrink-0 transition cursor-pointer"
-                title="Ver novas solicitações de compras enviadas pelos canteiros"
+                title="Ver novas solicitações de compras enviadas pela planilha e canteiros"
               >
                 <Bell className="w-3.5 h-3.5" />
                 <span>{novosPedidosCanteiroCount} Novo(s)</span>
@@ -12051,6 +12156,8 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
               onAbrirOnePager={() => setShowModalOnePager(true)}
               onNavegarAba={(tab) => setActiveTab(tab)}
               onVisualizarOrdem={(oc) => setOrdemVisualizarModal(oc)}
+              onAbrirCotacaoDaSc={handleAbrirCotacaoDaSc}
+              focarPedidosTick={focarPedidosTick}
               onAbrirApresentacao={(slide = 0) =>
                 setApresentacaoDiretoria({ aberto: true, slide })
               }

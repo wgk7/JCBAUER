@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useRef } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -101,6 +101,8 @@ export interface CentralObrasVisualViewProps {
   onAbrirOnePager: () => void;
   onNavegarAba: (tab: TabId) => void;
   onVisualizarOrdem: (oc: OrdemCompra) => void;
+  onAbrirCotacaoDaSc?: (sc: SolicitacaoCompra) => void;
+  focarPedidosTick?: number;
   onAbrirApresentacao?: (slideInicial?: 0 | 1 | 2) => void;
   alertasRadar?: AlertaRadarAtraso[];
 }
@@ -122,12 +124,24 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
   onAbrirOnePager,
   onNavegarAba,
   onVisualizarOrdem,
+  onAbrirCotacaoDaSc,
+  focarPedidosTick = 0,
   onAbrirApresentacao,
   alertasRadar = [],
 }: CentralObrasVisualViewProps) {
   const [subAbaObra, setSubAbaObra] = useState<"disciplinas" | "compras" | "estoque">("disciplinas");
   const [mostrarTodasDisciplinas, setMostrarTodasDisciplinas] = useState<boolean>(false);
   const fileInputMapRef = useRef<Record<string, HTMLInputElement | null>>({});
+
+  useEffect(() => {
+    if (focarPedidosTick > 0) {
+      setSubAbaObra("compras");
+      setTimeout(() => {
+        const el = document.getElementById("secao-pedidos-recebidos");
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 120);
+    }
+  }, [focarPedidosTick]);
 
   const obraSelecionada = useMemo(
     () => (obraFiltro !== "ALL" ? obras.find((o) => o.id === obraFiltro) || null : null),
@@ -514,61 +528,151 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
         )}
 
         {subAbaObra === "compras" && (
-          <div className="bg-white dark:bg-[#111D15] rounded-2xl border border-[#E5E1D8] dark:border-[#213527] overflow-hidden shadow-architectural">
-            {ordensDaObra.length === 0 ? (
-              <div className="p-12 text-center space-y-3">
-                <FileText className="w-8 h-8 mx-auto text-slate-300" />
-                <div className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                  Nenhuma Ordem de Compra emitida ainda para {obraSelecionada.nome}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavegarAba("Cotacoes")}
-                  className="px-4 py-2 rounded-xl bg-[#0E1A12] text-[#DFC07A] text-xs font-bold cursor-pointer"
-                >
-                  Ir para Mapa de Cotações
-                </button>
-              </div>
-            ) : (
-              <div className="divide-y divide-[#E5E1D8] dark:divide-[#213527]">
-                {ordensDaObra.map((oc) => (
-                  <div
-                    key={oc.id}
-                    className="p-4 hover:bg-[#FAF9F6] dark:hover:bg-[#16261B] flex flex-wrap items-center justify-between gap-4 transition"
-                  >
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-xs text-[#0E1A12] dark:text-[#DFC07A]">
-                          {oc.numeroOc}
-                        </span>
-                        <span className="text-sm font-bold text-slate-900 dark:text-white">
-                          {oc.fornecedorNome}
-                        </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          {oc.status}
-                        </span>
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        {oc.categoria} • Emissão: {oc.dataEmissao} • {oc.prazoPagamento}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">
-                        {formatBRL(oc.valorTotal)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onVisualizarOrdem(oc)}
-                        className="px-3 py-1.5 rounded-lg bg-[#F4F2EE] hover:bg-[#E5E1D8] text-slate-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Abrir</span>
-                      </button>
-                    </div>
+          <div id="secao-pedidos-recebidos" className="space-y-4">
+            {/* PEDIDOS / SOLICITAÇÕES RECEBIDOS (PLANILHA GOOGLE E CANTEIRO) */}
+            {scsDaObra.length > 0 && (
+              <div className="bg-white dark:bg-[#111D15] rounded-2xl border border-amber-300/80 dark:border-amber-700/60 overflow-hidden shadow-architectural">
+                <div className="px-4 py-3 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-800/50 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <ClipboardList className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                    <span className="text-xs font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-300">
+                      Pedidos &amp; Solicitações para Cotação ({scsDaObra.length})
+                    </span>
                   </div>
-                ))}
+                  <span className="text-[11px] font-semibold text-amber-800/80 dark:text-amber-300/80">
+                    Recebidos da Planilha Google e Canteiro
+                  </span>
+                </div>
+                <div className="divide-y divide-[#E5E1D8] dark:divide-[#213527]">
+                  {scsDaObra.map((sc) => {
+                    const veioDaPlanilha = String(sc.id || "").startsWith("sc-sheets-");
+                    const aguardando =
+                      sc.status === "Enviado / Aguardando Compras" || sc.novoAlertaAdmin;
+                    return (
+                      <div
+                        key={sc.id}
+                        className="p-4 hover:bg-[#FAF9F6] dark:hover:bg-[#16261B] flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition"
+                      >
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-bold text-xs text-[#0E1A12] dark:text-[#DFC07A]">
+                              {sc.codigo}
+                            </span>
+                            {veioDaPlanilha && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                Planilha Google
+                              </span>
+                            )}
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                aguardando
+                                  ? "bg-amber-100 text-amber-900 border-amber-300"
+                                  : "bg-blue-50 text-blue-700 border-blue-200"
+                              }`}
+                            >
+                              {sc.status}
+                            </span>
+                            <span className="text-xs text-slate-500">
+                              Solicitante: <strong className="text-slate-700 dark:text-slate-200">{sc.solicitante}</strong> • {sc.dataAbertura}
+                            </span>
+                          </div>
+                          <div className="space-y-1">
+                            {(sc.itens || []).map((it) => (
+                              <div
+                                key={it.id}
+                                className="text-xs text-slate-800 dark:text-slate-200 flex flex-wrap items-baseline gap-x-2"
+                              >
+                                <span className="font-bold">
+                                  {it.quantidade} {it.unidade}
+                                </span>
+                                <span>— {it.descricao}</span>
+                                {it.observacaoObra && (
+                                  <span className="text-[11px] text-slate-500">
+                                    ({it.observacaoObra})
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAbrirCotacaoDaSc
+                                ? onAbrirCotacaoDaSc(sc)
+                                : onNavegarAba("Cotacoes")
+                            }
+                            className="px-3.5 py-2 rounded-xl bg-[#0E1A12] hover:bg-[#192F20] text-[#DFC07A] border border-[#C8A253]/50 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs transition"
+                          >
+                            <Scale className="w-3.5 h-3.5" />
+                            <span>Abrir para Cotar</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             )}
+
+            {/* ORDENS DE COMPRA EMITIDAS */}
+            <div className="bg-white dark:bg-[#111D15] rounded-2xl border border-[#E5E1D8] dark:border-[#213527] overflow-hidden shadow-architectural">
+              {ordensDaObra.length === 0 ? (
+                <div className="p-10 text-center space-y-3">
+                  <FileText className="w-8 h-8 mx-auto text-slate-300" />
+                  <div className="text-sm font-bold text-slate-700 dark:text-slate-200">
+                    Nenhuma Ordem de Compra emitida ainda para {obraSelecionada.nome}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavegarAba("Cotacoes")}
+                    className="px-4 py-2 rounded-xl bg-[#0E1A12] text-[#DFC07A] text-xs font-bold cursor-pointer"
+                  >
+                    Ir para Mapa de Cotações
+                  </button>
+                </div>
+              ) : (
+                <div className="divide-y divide-[#E5E1D8] dark:divide-[#213527]">
+                  {ordensDaObra.map((oc) => (
+                    <div
+                      key={oc.id}
+                      className="p-4 hover:bg-[#FAF9F6] dark:hover:bg-[#16261B] flex flex-wrap items-center justify-between gap-4 transition"
+                    >
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-bold text-xs text-[#0E1A12] dark:text-[#DFC07A]">
+                            {oc.numeroOc}
+                          </span>
+                          <span className="text-sm font-bold text-slate-900 dark:text-white">
+                            {oc.fornecedorNome}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            {oc.status}
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500 mt-0.5">
+                          {oc.categoria} • Emissão: {oc.dataEmissao} • {oc.prazoPagamento}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">
+                          {formatBRL(oc.valorTotal)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onVisualizarOrdem(oc)}
+                          className="px-3 py-1.5 rounded-lg bg-[#F4F2EE] hover:bg-[#E5E1D8] text-slate-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Abrir</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -669,6 +773,90 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
           </button>
         </div>
       </div>
+
+      {/* PEDIDOS RECEBIDOS DA PLANILHA / CANTEIRO AGUARDANDO COTAÇÃO */}
+      {(() => {
+        const pendentes = solicitacoes.filter(
+          (s) =>
+            s.status === "Enviado / Aguardando Compras" ||
+            s.status === "Em Cotação" ||
+            s.novoAlertaAdmin
+        );
+        if (pendentes.length === 0) return null;
+        return (
+          <div
+            id="secao-pedidos-recebidos"
+            className="bg-white dark:bg-[#111D15] rounded-2xl border border-amber-300/90 dark:border-amber-700/60 overflow-hidden shadow-architectural"
+          >
+            <div className="px-5 py-3.5 bg-amber-50/90 dark:bg-amber-950/30 border-b border-amber-200/80 dark:border-amber-800/50 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+                <span className="text-xs font-extrabold uppercase tracking-wider text-amber-900 dark:text-amber-300">
+                  Pedidos Recebidos para Cotação ({pendentes.length})
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold text-amber-800/80 dark:text-amber-300/80">
+                Clique em &quot;Abrir para Cotar&quot; para lançar no Mapa de Cotações
+              </span>
+            </div>
+            <div className="divide-y divide-[#E5E1D8] dark:divide-[#213527]">
+              {pendentes.slice(0, 12).map((sc) => {
+                const obraObj = obras.find((o) => o.id === sc.obraId);
+                const veioDaPlanilha = String(sc.id || "").startsWith("sc-sheets-");
+                return (
+                  <div
+                    key={sc.id}
+                    className="p-4 hover:bg-[#FAF9F6] dark:hover:bg-[#16261B] flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-xs text-[#0E1A12] dark:text-[#DFC07A]">
+                          {sc.codigo}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#0E1A12] text-[#DFC07A]">
+                          {obraObj?.nome || "Obra"}
+                        </span>
+                        {veioDaPlanilha && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-300">
+                            Planilha Google
+                          </span>
+                        )}
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                          {sc.status}
+                        </span>
+                        <span className="text-xs text-slate-500">
+                          {sc.solicitante} • {sc.dataAbertura}
+                        </span>
+                      </div>
+                      <div className="text-xs text-slate-800 dark:text-slate-200">
+                        {(sc.itens || [])
+                          .slice(0, 3)
+                          .map((it) => `${it.quantidade} ${it.unidade} — ${it.descricao}`)
+                          .join("  |  ")}
+                        {(sc.itens || []).length > 3 && `  (+${sc.itens.length - 3} itens)`}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onAbrirCotacaoDaSc
+                            ? onAbrirCotacaoDaSc(sc)
+                            : onNavegarAba("Cotacoes")
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-[#0E1A12] hover:bg-[#192F20] text-[#DFC07A] border border-[#C8A253]/50 text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs transition"
+                      >
+                        <Scale className="w-3.5 h-3.5" />
+                        <span>Abrir para Cotar</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* FAIXA EXECUTIVA CONSOLIDADA (CLEAN, SEM EXCESSO DE CAIXAS) */}
       <div className="bg-white dark:bg-[#111D15] rounded-2xl border border-[#E5E1D8] dark:border-[#213527] p-4 sm:px-6 shadow-architectural grid grid-cols-2 lg:grid-cols-4 gap-4 divide-y sm:divide-y-0 sm:divide-x divide-[#E5E1D8] dark:divide-[#213527]">
