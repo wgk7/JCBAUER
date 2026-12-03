@@ -15155,24 +15155,21 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                     {/* Tabela de Processos de Cotação */}
                     <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
                       <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs border-collapse">
+                        <table className="w-full text-left text-xs border-collapse table-auto">
                           <thead className="bg-slate-100 text-slate-700 border-b border-slate-200">
                             <tr>
-                              <th className="py-3 px-4 font-bold">Código</th>
-                              <th className="py-3 px-4 font-bold">Objeto / Cotação</th>
-                              <th className="py-3 px-4 font-bold">Obra & Categoria</th>
-                              <th className="py-3 px-4 font-bold">Fornecedores Cotados</th>
-                              <th className="py-3 px-4 font-bold text-center">Itens</th>
-                              <th className="py-3 px-4 font-bold">Menor Proposta / Vencedor</th>
-                              <th className="py-3 px-4 font-bold">Status</th>
-                              <th className="py-3 px-4 font-bold">Atualização</th>
-                              <th className="py-3 px-4 font-bold text-right">Ações</th>
+                              <th className="py-3 px-3 font-bold whitespace-nowrap">Código / Data</th>
+                              <th className="py-3 px-3 font-bold">Objeto &amp; Obra</th>
+                              <th className="py-3 px-3 font-bold">Fornecedores</th>
+                              <th className="py-3 px-3 font-bold whitespace-nowrap">Itens / Menor Proposta</th>
+                              <th className="py-3 px-3 font-bold whitespace-nowrap">Status</th>
+                              <th className="py-3 px-3 font-bold text-right whitespace-nowrap">Ações</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100">
                             {cotacoesFiltradas.length === 0 ? (
                               <tr>
-                                <td colSpan={9} className="py-12 text-center text-slate-500">
+                                <td colSpan={6} className="py-12 text-center text-slate-500">
                                   <div className="text-3xl mb-2">📂</div>
                                   <p className="font-semibold text-slate-700">
                                     Nenhuma cotação encontrada
@@ -15188,94 +15185,118 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                               cotacoesFiltradas.map((c) => {
                                 const isAtiva = c.id === cotacaoAtivaId;
                                 const totalItens = (c.itens || []).length;
-                                const fornsPreenchidos = (c.fornecedores || []).filter(
-                                  (f) => f && f.nome && f.nome.trim() !== ""
+                                const fornsReais = (c.fornecedores || []).filter(
+                                  (f) =>
+                                    f &&
+                                    f.nome &&
+                                    f.nome.trim() !== "" &&
+                                    !/^fornecedor\s*\d+$/i.test(f.nome.trim())
                                 );
 
                                 return (
                                   <tr
                                     key={c.id}
                                     className={`hover:bg-slate-50/80 transition ${
-                                      isAtiva ? "bg-amber-50/30" : ""
+                                      isAtiva ? "bg-amber-50/40" : ""
                                     }`}
                                   >
-                                    <td className="py-3.5 px-4 font-bold text-slate-900 whitespace-nowrap">
+                                    {/* 1. Código + Data */}
+                                    <td className="py-3 px-3 whitespace-nowrap align-middle">
                                       <div className="flex items-center gap-1.5">
-                                        <span className="font-mono text-xs">{c.codigo}</span>
+                                        <span className="font-mono font-bold text-xs text-slate-900">
+                                          {c.codigo}
+                                        </span>
                                         {isAtiva && (
                                           <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-amber-400 text-slate-950 uppercase">
                                             Ativa
                                           </span>
                                         )}
                                       </div>
+                                      <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
+                                        {c.dataAtualizacao || c.dataCriacao}
+                                      </div>
                                     </td>
 
-                                    <td className="py-3.5 px-4">
-                                      <div className="font-bold text-slate-900 max-w-xs truncate">
+                                    {/* 2. Objeto + Obra & Categoria integrados */}
+                                    <td className="py-3 px-3 align-middle min-w-[220px] max-w-[340px]">
+                                      <div
+                                        className="font-bold text-slate-900 truncate"
+                                        title={c.titulo || "Sem Título"}
+                                      >
                                         {c.titulo || "Sem Título"}
                                       </div>
-                                      {c.numeroOcEmitida && (
-                                        <div className="text-[10px] text-emerald-700 font-semibold mt-0.5">
-                                          Vinculada à {c.numeroOcEmitida}
-                                        </div>
-                                      )}
+                                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                        <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-700 text-[10px] font-semibold whitespace-nowrap">
+                                          {c.obraNome || "Canteiro Central"}
+                                        </span>
+                                        <span
+                                          className="text-[10px] text-slate-500 truncate max-w-[180px]"
+                                          title={c.categoria || "Geral"}
+                                        >
+                                          {c.categoria || "Geral"}
+                                        </span>
+                                        {c.numeroOcEmitida && (
+                                          <span className="text-[10px] text-emerald-700 font-bold whitespace-nowrap">
+                                            • {c.numeroOcEmitida}
+                                          </span>
+                                        )}
+                                      </div>
                                     </td>
 
-                                    <td className="py-3.5 px-4 text-slate-600">
-                                      <div className="font-medium text-slate-800">
-                                        {c.obraNome || "Canteiro Central"}
-                                      </div>
-                                      <div className="text-[10px] text-slate-500">
-                                        {c.categoria || "Geral"}
-                                      </div>
-                                    </td>
-
-                                    <td className="py-3.5 px-4">
-                                      {fornsPreenchidos.length === 0 ? (
-                                        <span className="text-[11px] text-slate-400 italic">
-                                          Nenhum vinculado
+                                    {/* 3. Fornecedores reais */}
+                                    <td className="py-3 px-3 align-middle max-w-[180px]">
+                                      {fornsReais.length === 0 ? (
+                                        <span className="text-[11px] text-slate-400 italic whitespace-nowrap">
+                                          Nenhum definido
                                         </span>
                                       ) : (
-                                        <div className="flex flex-wrap gap-1 max-w-xs">
-                                          {fornsPreenchidos.map((f, fi) => (
+                                        <div className="flex flex-wrap gap-1">
+                                          {fornsReais.slice(0, 2).map((f, fi) => (
                                             <span
                                               key={fi}
-                                              className="px-2 py-0.5 bg-slate-100 border border-slate-200 text-slate-700 rounded text-[10px] font-medium truncate max-w-[120px]"
+                                              className="px-1.5 py-0.5 bg-slate-100 border border-slate-200 text-slate-700 rounded text-[10px] font-medium truncate max-w-[140px]"
                                               title={f.nome}
                                             >
                                               {f.nome}
                                             </span>
                                           ))}
-                                        </div>
-                                      )}
-                                    </td>
-
-                                    <td className="py-3.5 px-4 text-center">
-                                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-semibold">
-                                        {totalItens} {totalItens === 1 ? "insumo" : "insumos"}
-                                      </span>
-                                    </td>
-
-                                    <td className="py-3.5 px-4">
-                                      {Number(c.menorValor) > 0 ? (
-                                        <div>
-                                          <div className="font-black text-emerald-700 tabular-nums">
-                                            {formatBRL(c.menorValor || 0)}
-                                          </div>
-                                          {c.melhorFornecedorNome && (
-                                            <div className="text-[10px] text-slate-500 truncate max-w-[120px]">
-                                              1º lugar: {c.melhorFornecedorNome}
-                                            </div>
+                                          {fornsReais.length > 2 && (
+                                            <span className="px-1.5 py-0.5 bg-slate-200/70 text-slate-600 rounded text-[10px] font-bold">
+                                              +{fornsReais.length - 2}
+                                            </span>
                                           )}
                                         </div>
-                                      ) : (
-                                        <span className="text-[11px] text-slate-400">
-                                          Em cotação...
-                                        </span>
                                       )}
                                     </td>
 
-                                    <td className="py-3.5 px-4 whitespace-nowrap">
+                                    {/* 4. Itens + Menor Proposta */}
+                                    <td className="py-3 px-3 whitespace-nowrap align-middle">
+                                      <div className="flex items-center gap-2">
+                                        <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold whitespace-nowrap">
+                                          {totalItens} {totalItens === 1 ? "item" : "itens"}
+                                        </span>
+                                        {Number(c.menorValor) > 0 ? (
+                                          <span className="font-black text-emerald-700 tabular-nums text-xs">
+                                            {formatBRL(c.menorValor || 0)}
+                                          </span>
+                                        ) : (
+                                          <span className="text-[11px] text-slate-400">
+                                            Em cotação
+                                          </span>
+                                        )}
+                                      </div>
+                                      {Number(c.menorValor) > 0 && c.melhorFornecedorNome && (
+                                        <div
+                                          className="text-[10px] text-slate-500 truncate max-w-[170px] mt-0.5"
+                                          title={`1º lugar: ${c.melhorFornecedorNome}`}
+                                        >
+                                          1º: {c.melhorFornecedorNome}
+                                        </div>
+                                      )}
+                                    </td>
+
+                                    {/* 5. Status */}
+                                    <td className="py-3 px-3 whitespace-nowrap align-middle">
                                       <select
                                         value={c.status}
                                         onChange={(e) =>
@@ -15306,23 +15327,21 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                                       </select>
                                     </td>
 
-                                    <td className="py-3.5 px-4 text-[11px] text-slate-500 whitespace-nowrap">
-                                      {c.dataAtualizacao || c.dataCriacao}
-                                    </td>
-
-                                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                                      <div className="flex items-center justify-end gap-1.5">
+                                    {/* 6. Ações (compactas e 100% visíveis sem cortar) */}
+                                    <td className="py-3 px-3 text-right whitespace-nowrap align-middle">
+                                      <div className="inline-flex items-center justify-end gap-1">
                                         <button
                                           type="button"
                                           onClick={() => handleTrocarCotacaoAtiva(c.id)}
-                                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1 ${
+                                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
                                             isAtiva
                                               ? "bg-amber-500 hover:bg-amber-600 text-slate-950 shadow-xs"
                                               : "bg-slate-900 hover:bg-slate-800 text-white"
                                           }`}
                                           title="Abrir no Mapa Comparativo para continuar cotando"
                                         >
-                                          <span>⚡</span> {isAtiva ? "Editando" : "Abrir"}
+                                          <span>⚡</span>
+                                          <span>{isAtiva ? "Editando" : "Abrir"}</span>
                                         </button>
                                         <button
                                           type="button"
@@ -15330,36 +15349,32 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
                                             handleTrocarCotacaoAtiva(c.id);
                                             setShowModalCompartilharCotacao(true);
                                           }}
-                                          className="px-2 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 text-amber-900 border border-amber-400/40 text-xs font-bold transition flex items-center gap-1 cursor-pointer"
-                                          title="Gerar links exclusivos e enviar cotação via WhatsApp para os fornecedores"
+                                          className="p-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/35 text-amber-900 border border-amber-400/40 text-xs font-bold transition cursor-pointer"
+                                          title="Gerar links e enviar cotação via WhatsApp para os fornecedores"
                                         >
-                                          <span>🔗</span>
-                                          <span>Links</span>
+                                          🔗
                                         </button>
-
                                         <button
                                           type="button"
                                           onClick={() => handleGerarComparativoRapidoPDF(c)}
-                                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
                                           title="Imprimir ou gerar PDF deste mapa"
                                         >
                                           📄
                                         </button>
-
                                         <button
                                           type="button"
                                           onClick={() => handleDuplicarCotacao(c.id)}
-                                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+                                          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
                                           title="Duplicar insumos para uma nova cotação"
                                         >
                                           📋
                                         </button>
-
                                         {processosCotacoes.length > 1 && (
                                           <button
                                             type="button"
                                             onClick={() => handleExcluirCotacao(c.id)}
-                                            className="p-1.5 rounded-lg hover:bg-rose-100 text-rose-600 transition"
+                                            className="p-1.5 rounded-lg hover:bg-rose-100 text-rose-600 transition cursor-pointer"
                                             title="Excluir cotação"
                                           >
                                             🗑️
