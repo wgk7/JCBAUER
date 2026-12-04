@@ -25,6 +25,8 @@ import {
   MessageCircle,
   Presentation,
   Send,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 import type { AlertaRadarAtraso } from "../../lib/automationEngine";
 import type {
@@ -102,6 +104,8 @@ export interface CentralObrasVisualViewProps {
   onNavegarAba: (tab: TabId) => void;
   onVisualizarOrdem: (oc: OrdemCompra) => void;
   onAbrirCotacaoDaSc?: (sc: SolicitacaoCompra) => void;
+  onEditarSc?: (sc: SolicitacaoCompra) => void;
+  onExcluirSc?: (sc: SolicitacaoCompra) => void;
   focarPedidosTick?: number;
   onAbrirApresentacao?: (slideInicial?: 0 | 1 | 2) => void;
   alertasRadar?: AlertaRadarAtraso[];
@@ -125,6 +129,8 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
   onNavegarAba,
   onVisualizarOrdem,
   onAbrirCotacaoDaSc,
+  onEditarSc,
+  onExcluirSc,
   focarPedidosTick = 0,
   onAbrirApresentacao,
   alertasRadar = [],
@@ -608,6 +614,27 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
                             <Scale className="w-3.5 h-3.5" />
                             <span>Abrir para Cotar</span>
                           </button>
+                          {onEditarSc && (
+                            <button
+                              type="button"
+                              onClick={() => onEditarSc(sc)}
+                              className="px-3 py-2 rounded-xl bg-white dark:bg-[#16261B] hover:bg-slate-100 dark:hover:bg-[#1E3325] text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-[#2C4233] text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                              title="Editar itens, obra, solicitante ou status deste pedido"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Editar</span>
+                            </button>
+                          )}
+                          {onExcluirSc && (
+                            <button
+                              type="button"
+                              onClick={() => onExcluirSc(sc)}
+                              className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center justify-center cursor-pointer transition"
+                              title="Excluir este pedido"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -849,6 +876,27 @@ export const CentralObrasVisualView = React.memo(function CentralObrasVisualView
                         <Scale className="w-3.5 h-3.5" />
                         <span>Abrir para Cotar</span>
                       </button>
+                      {onEditarSc && (
+                        <button
+                          type="button"
+                          onClick={() => onEditarSc(sc)}
+                          className="px-3 py-2 rounded-xl bg-white dark:bg-[#16261B] hover:bg-slate-100 dark:hover:bg-[#1E3325] text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-[#2C4233] text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
+                          title="Editar itens, obra, solicitante ou status deste pedido"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Editar</span>
+                        </button>
+                      )}
+                      {onExcluirSc && (
+                        <button
+                          type="button"
+                          onClick={() => onExcluirSc(sc)}
+                          className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold flex items-center justify-center cursor-pointer transition"
+                          title="Excluir este pedido"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

@@ -10549,7 +10549,10 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
         JSON.stringify(novasSc)
       );
     } catch {}
-    salvarChaveSupabase(SOLICITACOES_STORAGE_KEY, novasSc).catch(() => {});
+    salvarChaveSupabase(SOLICITACOES_STORAGE_KEY, novasSc, {
+      deletedIds: [scId],
+      forceOverwrite: true,
+    }).catch(() => {});
     if (scMensagensModal?.id === scId) {
       setScMensagensModal(null);
     }
@@ -12157,6 +12160,8 @@ ${settings.companyCnpj ? `CNPJ: <strong>${settings.companyCnpj}</strong> • ` :
               onNavegarAba={(tab) => setActiveTab(tab)}
               onVisualizarOrdem={(oc) => setOrdemVisualizarModal(oc)}
               onAbrirCotacaoDaSc={handleAbrirCotacaoDaSc}
+              onEditarSc={(sc) => setScEmEdicao(sc)}
+              onExcluirSc={(sc) => handleExcluirSc(sc.id, sc.codigo)}
               focarPedidosTick={focarPedidosTick}
               onAbrirApresentacao={(slide = 0) =>
                 setApresentacaoDiretoria({ aberto: true, slide })
